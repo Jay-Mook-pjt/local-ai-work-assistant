@@ -106,6 +106,11 @@ const ACTION_COLORS: Record<ActionStatus, string> = {
   PENDING: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
   IN_PROGRESS: "bg-indigo-100 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300",
   DONE: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
+  COMPLETED: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
+  DELAYED: "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300",
+  ON_HOLD: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
+  CANCELLED: "bg-slate-200 text-slate-600 line-through dark:bg-slate-700 dark:text-slate-300",
+  UNKNOWN: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
 };
 
 export function ActionStatusBadge({ status }: { status: ActionStatus }) {

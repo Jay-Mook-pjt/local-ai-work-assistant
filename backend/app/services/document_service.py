@@ -31,7 +31,7 @@ KST = ZoneInfo("Asia/Seoul")
 GRAY = RGBColor(0x6B, 0x72, 0x80)
 ORANGE = RGBColor(0xB4, 0x53, 0x09)
 HEADER_FILL = "E8EAF6"
-STATUS_LABEL = {"PENDING": "대기", "IN_PROGRESS": "진행 중", "DONE": "완료"}
+STATUS_LABEL = {"PENDING": "대기", "IN_PROGRESS": "진행 중", "DONE": "완료", "COMPLETED": "완료", "DELAYED": "지연", "ON_HOLD": "보류", "CANCELLED": "취소", "UNKNOWN": "확인 필요"}
 
 
 class DocumentError(Exception):

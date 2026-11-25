@@ -11,8 +11,8 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from app.agents import review_agent, task_agent
-from app.agents.llm_schemas import ChunkAnalysis, FinalMinutes
+from app.agents import continuity_agent, project_memory_agent, review_agent, task_agent
+from app.agents.llm_schemas import ChunkAnalysis, FinalMinutes, FinalMinutesWithContinuity
 from app.config import get_settings
 from app.models import Meeting
 from app.schemas.meeting import MinutesUpdate
@@ -30,6 +30,7 @@ class AnalysisResult:
     model: str
     llm_calls: int
     llm_seconds: float
+    continuity: dict | None = None  # PHASE 8-6 (only when project history was used)
 
 
 def format_line(seg: Segment) -> str:
@@ -81,7 +82,10 @@ def analyze(
     on_progress: Callable[[str, int, int], None] | None = None,
     chat: Callable[..., tuple] = llm_service.chat_json,
     glossary: str = "",
+    past: project_memory_agent.PastContext | None = None,
 ) -> AnalysisResult:
+    """`past`: earlier meetings of the project (PHASE 8-5). Only the final (single/merge) call sees
+    them; chunk extraction stays limited to this meeting's transcript."""
     if not segments:
         raise llm_service.LLMError("전사문이 비어 있어 회의록을 만들 수 없습니다. 음성에 말소리가 있는지 확인하세요.")
     s = get_settings()
@@ -89,13 +93,20 @@ def analyze(
     segments = apply_speaker_names(segments, meeting.speaker_names)
     system = prompt_service.system_prompt(glossary)
     fields = _meeting_fields(meeting)
+    use_past = bool(past and past.used)
+    final_system = prompt_service.system_prompt(glossary, with_history=True) if use_past else system
+    final_extra = {"past_context": past.block} if use_past else {}
+    single_tpl, merge_tpl = ("single_history", "merge_history") if use_past else ("single", "merge")
+    final_schema = FinalMinutesWithContinuity if use_past else FinalMinutes
     chunks = chunk_transcript(segments, s.llm_chunk_chars)
     calls, seconds = 0, 0.0
 
     if len(chunks) == 1:
         if on_progress:
             on_progress("ANALYZING", 0, 1)
-        final, st = chat(system=system, user=prompt_service.render("single", **fields, transcript=chunks[0]), schema=FinalMinutes, model=model, purpose="single")
+        final, st = chat(
+            system=final_system, user=prompt_service.render(single_tpl, **fields, **final_extra, transcript=chunks[0]), schema=final_schema, model=model, purpose="single"
+        )
         calls, seconds = 1, st.seconds
     else:
         extracts: list[ChunkAnalysis] = []
@@ -115,7 +126,9 @@ def analyze(
         if on_progress:
             on_progress("GENERATING", 0, 1)
         payload = json.dumps([{"구간": i + 1, **e.model_dump()} for i, e in enumerate(extracts)], ensure_ascii=False, indent=1)
-        final, st = chat(system=system, user=prompt_service.render("merge", **fields, chunks=payload), schema=FinalMinutes, model=model, purpose="merge")
+        final, st = chat(
+            system=final_system, user=prompt_service.render(merge_tpl, **fields, **final_extra, chunks=payload), schema=final_schema, model=model, purpose="merge"
+        )
         calls, seconds = calls + 1, seconds + st.seconds
 
     if on_progress:
@@ -125,5 +138,10 @@ def analyze(
     reviewed = review_agent.review(final, segments, meeting.agenda, duration, meeting.attendees, meeting_info=info)
     reviewed.notes += task_agent.correct_names(reviewed.minutes, meeting.attendees)
     reviewed.minutes.action_items = task_agent.normalize(reviewed.minutes.action_items, meeting.attendees)
+    continuity = None
+    if use_past:
+        reviewed.notes += project_memory_agent.verify(reviewed.minutes, past, segments)  # type: ignore[arg-type]
+        continuity, cnotes = continuity_agent.analyze(getattr(final, "continuity", None), past, segments, reviewed.minutes)  # type: ignore[arg-type]
+        reviewed.notes += cnotes
     log.info("Analysis of meeting %s: %d chunk(s), %d LLM call(s), %.1fs, %d review note(s)", meeting.id, len(chunks), calls, seconds, len(reviewed.notes))
-    return AnalysisResult(minutes=reviewed.minutes, notes=reviewed.notes, model=model, llm_calls=calls, llm_seconds=round(seconds, 1))
+    return AnalysisResult(minutes=reviewed.minutes, notes=reviewed.notes, model=model, llm_calls=calls, llm_seconds=round(seconds, 1), continuity=continuity)

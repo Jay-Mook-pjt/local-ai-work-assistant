@@ -26,6 +26,8 @@ TS = re.compile(r"^\d{2}:\d{2}:\d{2}$")
 NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
 # Wording that marks an opinion/proposal rather than a settled decision.
 NOT_DECIDED = re.compile(r"의견|제안|가능하다는|가능할\s*것|검토(?:가)?\s*필요|논의(?:가)?\s*필요|필요하다는|생각|아닐까|미정|보류")
+# Explicitly deferred ("오늘 결정하지 않고 다음 회의에서 다시 보겠습니다"): not a decision, but an open issue.
+DEFERRED = re.compile(r"결정하지\s*않|결정\s*안\s*하|결정을?\s*(?:미루|미뤄|보류)|다음\s*회의에서\s*(?:다시\s*)?(?:보|논의|결정|정하)")
 
 
 def norm(text: str) -> str:
@@ -286,6 +288,11 @@ def review(
         same_deadline = any(dl and dl in norm(d.content) for dl in action_deadlines.get(id(seg), []))
         if names_in_decision or same_deadline:
             notes.append(f"업무 배정으로 판단해 결정사항에서 제외: {d.content}")
+            continue
+        if DEFERRED.search(d.content) or DEFERRED.search(d.evidence):
+            if not any(_same_item(d.content, x) for x in open_issues):
+                open_issues.append(d.content.strip())
+            notes.append(f"결정을 미룬 내용이라 결정사항이 아닌 미결 사항으로 옮겼습니다: {d.content}")
             continue
         if NOT_DECIDED.search(d.content):
             notes.append(f"확정이 아닌 의견·제안으로 판단해 결정사항에서 제외: {d.content}")

@@ -6,9 +6,9 @@ import { Suspense, useState } from "react";
 import { ActionStatusBadge, Alert, Badge, Card, EmptyState, Loading, MaybeUnknown, PageHeader, Tabs } from "@/components/common/ui";
 import { MeetingList } from "@/components/meeting/MeetingList";
 import { useAsync } from "@/hooks/useAsync";
-import { ACTION_STATUS_LABEL, formatDate, formatDateTime } from "@/lib/format";
+import { ACTION_STATUS_LABEL, formatDate, formatDateTime, statusOptions } from "@/lib/format";
 import { listActionItems, listEmailHistory, listMeetings, updateActionItemStatus } from "@/services/meetings";
-import { ACTION_STATUSES, type ActionStatus, type Meeting } from "@/types/meeting";
+import { ACTION_STATUSES, isClosedAction, type ActionStatus, type Meeting } from "@/types/meeting";
 
 type Tab = "actions" | "timeline" | "emails";
 
@@ -22,7 +22,7 @@ function ActionsTab() {
 
   const assignees = [...new Set(data.map((a) => a.assignee))].sort();
   const rows = data.filter(
-    (a) => (filter === "ALL" || (filter === "OPEN" ? a.status !== "DONE" : a.status === filter)) && (!assignee || a.assignee === assignee),
+    (a) => (filter === "ALL" || (filter === "OPEN" ? !isClosedAction(a.status) : a.status === filter || (filter === "DONE" && a.status === "COMPLETED"))) && (!assignee || a.assignee === assignee),
   );
 
   const change = async (meetingId: string, id: string, status: ActionStatus) => {
@@ -87,7 +87,7 @@ function ActionsTab() {
                       onChange={(e) => void change(a.meeting_id, a.id, e.target.value as ActionStatus)}
                       aria-label={`${a.task} 상태`}
                     >
-                      {ACTION_STATUSES.map((s) => (
+                      {statusOptions(a.status).map((s) => (
                         <option key={s} value={s}>
                           {ACTION_STATUS_LABEL[s]}
                         </option>

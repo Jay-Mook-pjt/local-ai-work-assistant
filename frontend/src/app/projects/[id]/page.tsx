@@ -1,0 +1,430 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState, type ReactNode } from "react";
+import { Alert, Badge, Button, Card, EmptyState, LinkButton, Loading, MaybeUnknown, PageHeader, Tabs } from "@/components/common/ui";
+import { MeetingList } from "@/components/meeting/MeetingList";
+import { SourceChip } from "@/components/meeting/SourceChip";
+import { ProjectFormDialog, ProjectStatusBadge, RemoveProjectDialog } from "@/components/project/ProjectDialogs";
+import { LinkMeetingsDialog } from "@/components/project/ProjectPicker";
+import { useAsync } from "@/hooks/useAsync";
+import { formatDate } from "@/lib/format";
+import { TASK_STATUS_LABEL, isOpenTask } from "@/lib/project";
+import { NotFoundError } from "@/services/api";
+import { getProject, getProjectDecisions, getProjectIssues, listProjectActionItems, listProjectMeetings, listProjectMemory } from "@/services/projects";
+import type { Project, SourceMeeting, TaskStatus } from "@/types/project";
+
+const TABS = [
+  { id: "overview", label: "개요" },
+  { id: "meetings", label: "회의 이력" },
+  { id: "decisions", label: "주요 결정사항" },
+  { id: "actions", label: "후속 업무" },
+  { id: "issues", label: "주요 이슈" },
+  { id: "memory", label: "AI 프로젝트 메모리" },
+] as const;
+type Tab = (typeof TABS)[number]["id"];
+const TAB_IDS = TABS.map((t) => t.id) as readonly string[];
+
+/** Where a past item came from: meeting date + link to its minutes. */
+function Source({ s, timestamp }: { s: SourceMeeting; timestamp?: string }) {
+  return (
+    <Link href={`/meetings/${s.meeting_id}`} className="muted inline-flex items-center gap-1 text-xs hover:text-indigo-600 dark:hover:text-indigo-400">
+      {formatDate(s.meeting_date)} · {s.meeting_title}
+      {timestamp && timestamp !== "미확인" && <span className="font-mono">[{timestamp}]</span>}
+    </Link>
+  );
+}
+
+function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="space-y-2">
+      <div>
+        <h3 className="text-sm font-semibold">{title}</h3>
+        {hint && <p className="muted text-xs">{hint}</p>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+const DECISION_STATUS_LABEL: Record<string, string> = { ACTIVE: "유효", CHANGED: "변경됨", CANCELLED: "취소", ON_HOLD: "보류", UNKNOWN: "확인 필요" };
+const ISSUE_STATUS_LABEL: Record<string, string> = { OPEN: "미해결", IN_PROGRESS: "진행 중", RESOLVED: "해결", ON_HOLD: "보류", UNKNOWN: "확인 필요" };
+const CONFIRMED_HINT = "사용자가 승인해 프로젝트 데이터로 확정한 항목입니다.";
+const RECORDED_HINT = "연결된 회의의 회의록에 적힌 내용입니다 (AI 작성 · 사용자 검토 대상). 출처를 눌러 원문을 확인하세요.";
+const NONE_CONFIRMED = "아직 확정된 항목이 없습니다. 회의록의 AI 제안을 검토·승인하면 여기에 쌓입니다.";
+
+function TaskBadge({ status }: { status: TaskStatus }) {
+  const tone = !isOpenTask(status)
+    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"
+    : status === "DELAYED"
+      ? "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300"
+      : status === "UNKNOWN"
+        ? "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
+        : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
+  return <Badge className={tone}>{TASK_STATUS_LABEL[status] ?? status}</Badge>;
+}
+
+function Overview({ p }: { p: Project }) {
+  const rows: [string, ReactNode][] = [
+    ["프로젝트 코드", <span key="c" className="font-mono">{p.project_code}</span>],
+    ["고객사 · 관련 조직", p.customer_name || "-"],
+    ["담당자", p.manager || "-"],
+    ["기간", `${p.start_date ? formatDate(p.start_date) : "-"} ~ ${p.end_date ? formatDate(p.end_date) : "-"}`],
+    ["키워드", p.keywords.length ? p.keywords.join(", ") : "-"],
+  ];
+  return (
+    <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+      <Card title="프로젝트 정보">
+        {p.description && <p className="mb-4 text-sm whitespace-pre-wrap">{p.description}</p>}
+        <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[9rem_1fr]">
+          {rows.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="muted">{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+      </Card>
+      <Card title="현황">
+        <dl className="space-y-3 text-sm">
+          <div className="flex justify-between">
+            <dt className="muted">회의록</dt>
+            <dd className="font-semibold tabular-nums">{p.meeting_count}건</dd>
+          </div>
+          <div className="flex justify-between">
+            <dt className="muted">미완료 업무</dt>
+            <dd className="font-semibold tabular-nums text-amber-700 dark:text-amber-400">{p.open_action_count}건</dd>
+          </div>
+          <div className="flex justify-between">
+            <dt className="muted">최근 회의</dt>
+            <dd>{p.last_meeting_date ? formatDate(p.last_meeting_date) : "-"}</dd>
+          </div>
+        </dl>
+      </Card>
+    </div>
+  );
+}
+
+function MeetingsTab({ id, archived, onChanged }: { id: string; archived: boolean; onChanged: () => void }) {
+  const { data, error, reload } = useAsync(() => listProjectMeetings(id), [id]);
+  const [linking, setLinking] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  if (error) return <Alert title="회의 이력을 불러오지 못했습니다.">{error.message}</Alert>;
+  if (!data) return <Loading />;
+  return (
+    <div className="space-y-4">
+      {archived ? (
+        <p className="muted text-xs">보관된 프로젝트에는 회의를 추가할 수 없습니다.</p>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <LinkButton href={`/meetings/new?project=${id}`} icon="plus">
+            이 프로젝트로 새 회의록
+          </LinkButton>
+          <Button variant="secondary" icon="folder" onClick={() => setLinking(true)}>
+            기존 회의 연결
+          </Button>
+        </div>
+      )}
+      {notice && <Alert tone="success">{notice}</Alert>}
+      {data.length ? (
+        <MeetingList meetings={data} hideProject />
+      ) : (
+        <EmptyState icon="meetings" title="연결된 회의가 없습니다." description="새 회의록을 만들 때 이 프로젝트를 선택하거나, 기존 회의를 연결하세요." />
+      )}
+      <LinkMeetingsDialog
+        open={linking}
+        projectId={id}
+        onClose={() => setLinking(false)}
+        onLinked={(n) => {
+          setLinking(false);
+          setNotice(`회의 ${n}건을 연결했습니다.`);
+          reload();
+          onChanged();
+        }}
+      />
+    </div>
+  );
+}
+
+function DecisionsTab({ id }: { id: string }) {
+  const { data, error } = useAsync(() => getProjectDecisions(id), [id]);
+  if (error) return <Alert title="결정사항을 불러오지 못했습니다.">{error.message}</Alert>;
+  if (!data) return <Loading />;
+  return (
+    <div className="space-y-6">
+      <Section title={`프로젝트 확정 결정 (${data.confirmed.length})`} hint={CONFIRMED_HINT}>
+        {data.confirmed.length ? (
+          <ul className="space-y-2">
+            {/* Current decisions first; a replaced decision shows what replaced it (before → after, rule 4). */}
+            {[...data.confirmed]
+              .sort((a, b) => Number(a.status !== "ACTIVE") - Number(b.status !== "ACTIVE"))
+              .map((d) => {
+                const next = data.confirmed.find((x) => x.previous_decision_id === d.id);
+                const prev = d.previous_decision_id ? data.confirmed.find((x) => x.id === d.previous_decision_id) : undefined;
+                const replaced = d.status !== "ACTIVE";
+                return (
+                  <li key={d.id} className={`rounded-lg border p-3 text-sm ${replaced ? "border-slate-200 opacity-70 dark:border-slate-800" : "border-slate-200 dark:border-slate-800"}`}>
+                    <div className="mb-1 flex flex-wrap items-center gap-2">
+                      <Badge className={replaced ? "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"}>
+                        {DECISION_STATUS_LABEL[d.status] ?? d.status}
+                      </Badge>
+                      {d.meeting_id && d.meeting_title && d.meeting_date && <SourceChip s={{ meeting_id: d.meeting_id, meeting_title: d.meeting_title, meeting_date: d.meeting_date }} />}
+                    </div>
+                    <p className={replaced ? "line-through" : ""}>{d.decision_content}</p>
+                    {prev && <p className="muted mt-1 text-xs">변경 전: <span className="line-through">{prev.decision_content}</span></p>}
+                    {next && <p className="mt-1 text-xs">→ 변경 후: <b>{next.decision_content}</b></p>}
+                    {d.evidence && <p className="muted mt-1 text-xs">근거: “{d.evidence}”</p>}
+                  </li>
+                );
+              })}
+          </ul>
+        ) : (
+          <p className="muted text-sm">{NONE_CONFIRMED}</p>
+        )}
+      </Section>
+      <Section title={`회의록에 기록된 결정 (${data.recorded.length})`} hint={RECORDED_HINT}>
+        {data.recorded.length ? (
+          <ul className="space-y-2">
+            {data.recorded.map((d, i) => (
+              <li key={`${d.meeting_id}-${i}`} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+                <p>{d.content}</p>
+                {d.evidence && <p className="muted mt-1 text-xs">근거: “{d.evidence}”</p>}
+                <div className="mt-1.5">
+                  <Source s={d} timestamp={d.timestamp} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted text-sm">연결된 회의록에 결정사항이 없습니다.</p>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+function ActionsTab({ id }: { id: string }) {
+  const { data, error } = useAsync(() => listProjectActionItems(id), [id]);
+  const [showClosed, setShowClosed] = useState(false);
+  if (error) return <Alert title="후속 업무를 불러오지 못했습니다.">{error.message}</Alert>;
+  if (!data) return <Loading />;
+  const rows = showClosed ? data : data.filter((a) => isOpenTask(a.status));
+  const closed = data.length - data.filter((a) => isOpenTask(a.status)).length;
+  return (
+    <div className="space-y-3">
+      <label className="muted flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={showClosed} onChange={(e) => setShowClosed(e.target.checked)} /> 완료·취소된 업무도 보기 ({closed})
+      </label>
+      {rows.length ? (
+        <div className="-mx-5 overflow-x-auto">
+          <table className="w-full min-w-[40rem] text-sm">
+            <thead className="muted text-left text-xs">
+              <tr className="border-b border-slate-200 dark:border-slate-800">
+                <th className="px-5 py-2 font-medium">업무</th>
+                <th className="px-3 py-2 font-medium">담당자</th>
+                <th className="px-3 py-2 font-medium">기한</th>
+                <th className="px-3 py-2 font-medium">상태</th>
+                <th className="px-5 py-2 font-medium">출처</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              {rows.map((a) => (
+                <tr key={a.id}>
+                  <td className="px-5 py-2.5">{a.task}</td>
+                  <td className="px-3 py-2.5 whitespace-nowrap">
+                    <MaybeUnknown value={a.assignee} />
+                  </td>
+                  <td className="px-3 py-2.5 whitespace-nowrap">
+                    <MaybeUnknown value={a.deadline} />
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <TaskBadge status={a.status} />
+                  </td>
+                  <td className="px-5 py-2.5">
+                    <Source s={a} timestamp={a.timestamp} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <EmptyState icon="tasks" title={data.length ? "미완료 업무가 없습니다." : "후속 업무가 없습니다."} />
+      )}
+    </div>
+  );
+}
+
+function IssuesTab({ id }: { id: string }) {
+  const { data, error } = useAsync(() => getProjectIssues(id), [id]);
+  if (error) return <Alert title="이슈를 불러오지 못했습니다.">{error.message}</Alert>;
+  if (!data) return <Loading />;
+  const open = data.recorded.filter((i) => i.kind === "open_issue");
+  const checks = data.recorded.filter((i) => i.kind === "next_meeting_check");
+  const list = (items: typeof open) =>
+    items.length ? (
+      <ul className="space-y-2">
+        {items.map((i, n) => (
+          <li key={`${i.meeting_id}-${n}`} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+            <p>{i.content}</p>
+            <div className="mt-1.5">
+              <Source s={i} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <p className="muted text-sm">없습니다.</p>
+    );
+  return (
+    <div className="space-y-6">
+      <Section title={`프로젝트 확정 이슈 (${data.confirmed.length})`} hint={CONFIRMED_HINT}>
+        {data.confirmed.length ? (
+          <ul className="space-y-2">
+            {data.confirmed.map((i) => (
+              <li key={i.id} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+                <div className="mb-1 flex flex-wrap items-center gap-2">
+                  <Badge className={i.status === "RESOLVED" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"}>
+                    {ISSUE_STATUS_LABEL[i.status] ?? i.status}
+                  </Badge>
+                  {i.meeting_id && i.meeting_title && i.meeting_date && <SourceChip s={{ meeting_id: i.meeting_id, meeting_title: i.meeting_title, meeting_date: i.meeting_date }} />}
+                </div>
+                <p className="font-medium">{i.issue_title}</p>
+                {i.issue_description && <p className="muted mt-1">{i.issue_description}</p>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted text-sm">{NONE_CONFIRMED}</p>
+        )}
+      </Section>
+      <Section title={`회의록의 미결 사항 (${open.length})`} hint={RECORDED_HINT}>
+        {list(open)}
+      </Section>
+      <Section title={`다음 회의 확인 사항 (${checks.length})`}>{list(checks)}</Section>
+    </div>
+  );
+}
+
+function MemoryTab({ id }: { id: string }) {
+  const { data, error } = useAsync(() => listProjectMemory(id), [id]);
+  if (error) return <Alert title="프로젝트 메모리를 불러오지 못했습니다.">{error.message}</Alert>;
+  if (!data) return <Loading />;
+  return (
+    <div className="space-y-3">
+      <Alert tone="info" title="AI 프로젝트 메모리">
+        회의를 거듭하며 쌓이는 프로젝트의 핵심 맥락입니다. AI가 제안한 항목은 사용자가 승인한 뒤에만 여기에 저장되고, 다음 회의록을 만들 때 참고 자료로 쓰입니다.
+      </Alert>
+      {data.length ? (
+        <ul className="space-y-2">
+          {data.map((m) => (
+            <li key={m.id} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+              <div className="mb-1 flex items-center gap-2">
+                <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">{m.memory_type}</Badge>
+                <span className="muted text-xs">중요도 {m.importance}/5</span>
+                {m.source_meeting_id && (
+                  <Link href={`/meetings/${m.source_meeting_id}`} className="muted text-xs hover:text-indigo-600">
+                    출처 회의
+                  </Link>
+                )}
+              </div>
+              <p className="whitespace-pre-wrap">{m.memory_content}</p>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <EmptyState icon="cpu" title="아직 저장된 메모리가 없습니다." />
+      )}
+    </div>
+  );
+}
+
+function ProjectDetail() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const search = useSearchParams();
+  const initial = search.get("tab");
+  const [tab, setTab] = useState<Tab>(TAB_IDS.includes(initial ?? "") ? (initial as Tab) : "overview");
+  const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const { data: p, error, loading, setData } = useAsync(() => getProject(id), [id]);
+
+  if (error instanceof NotFoundError)
+    return <EmptyState icon="alert" title="프로젝트를 찾을 수 없습니다." description="삭제되었거나 잘못된 주소입니다." action={<LinkButton href="/projects" variant="secondary">목록으로</LinkButton>} />;
+  if (error) return <Alert title="프로젝트를 불러오지 못했습니다.">{error.message}</Alert>;
+  if (loading && !p) return <Loading />;
+  if (!p) return null;
+
+  const change = (t: Tab) => {
+    setTab(t);
+    router.replace(`/projects/${id}?tab=${t}`, { scroll: false });
+  };
+
+  return (
+    <>
+      <Link href="/projects" className="muted mb-2 inline-block text-sm hover:text-indigo-600">
+        ← 프로젝트 목록
+      </Link>
+      <PageHeader
+        title={p.name}
+        description={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <span className="font-mono">{p.project_code}</span>
+            <ProjectStatusBadge status={p.status} />
+          </span>
+        }
+        actions={
+          <>
+            <Button variant="secondary" icon="edit" onClick={() => setEditing(true)}>
+              수정
+            </Button>
+            <Button variant="secondary" icon="trash" onClick={() => setRemoving(true)}>
+              보관 · 삭제
+            </Button>
+          </>
+        }
+      />
+      <Tabs tabs={TABS.map((t) => ({ ...t, count: t.id === "meetings" ? p.meeting_count : t.id === "actions" ? p.open_action_count : undefined }))} value={tab} onChange={change} />
+      <div className="mt-5">
+        {tab === "overview" && <Overview p={p} />}
+        {tab !== "overview" && (
+          <Card>
+            {tab === "meetings" && <MeetingsTab id={id} archived={p.status === "ARCHIVED"} onChanged={() => void getProject(id).then(setData)} />}
+            {tab === "decisions" && <DecisionsTab id={id} />}
+            {tab === "actions" && <ActionsTab id={id} />}
+            {tab === "issues" && <IssuesTab id={id} />}
+            {tab === "memory" && <MemoryTab id={id} />}
+          </Card>
+        )}
+      </div>
+      <ProjectFormDialog
+        open={editing}
+        project={p}
+        onClose={() => setEditing(false)}
+        onSaved={(np) => {
+          setData(np);
+          setEditing(false);
+        }}
+      />
+      <RemoveProjectDialog
+        open={removing}
+        project={p}
+        onClose={() => setRemoving(false)}
+        onDone={(kind) => {
+          setRemoving(false);
+          if (kind === "deleted") router.push("/projects");
+          else void getProject(id).then(setData);
+        }}
+      />
+    </>
+  );
+}
+
+export default function ProjectDetailPage() {
+  return (
+    <Suspense fallback={<Loading />}>
+      <ProjectDetail />
+    </Suspense>
+  );
+}

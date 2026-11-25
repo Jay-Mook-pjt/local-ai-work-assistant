@@ -1,7 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
+import { Icon } from "@/components/common/Icon";
 import { MinutesEditor } from "@/components/editor/MinutesEditor";
 import {
   Alert,
@@ -22,6 +24,9 @@ import { MinutesView } from "@/components/meeting/MinutesView";
 import { ReanalyzeDialog } from "@/components/meeting/ReanalyzeDialog";
 import { SpeakerPanel } from "@/components/meeting/SpeakerPanel";
 import { TranscriptView } from "@/components/meeting/TranscriptView";
+import { MeetingProjectDialog } from "@/components/project/ProjectPicker";
+import { ContinuityView } from "@/components/meeting/ContinuityView";
+import { HistoricalContextCard, ProjectMemoryPanel } from "@/components/project/ProjectMemoryPanel";
 import { useAsync } from "@/hooks/useAsync";
 import { formatBytes, formatDate, formatDateTime, formatDuration, isProcessing } from "@/lib/format";
 import {
@@ -38,8 +43,8 @@ import {
 } from "@/services/meetings";
 import type { MeetingMinutes } from "@/types/meeting";
 
-type Tab = "minutes" | "transcript" | "documents" | "info";
-const TAB_IDS: Tab[] = ["minutes", "transcript", "documents", "info"];
+type Tab = "minutes" | "project" | "transcript" | "documents" | "info";
+const TAB_IDS: Tab[] = ["minutes", "project", "transcript", "documents", "info"];
 
 async function loadBundle(id: string) {
   const meeting = await getMeeting(id);
@@ -67,6 +72,7 @@ function MeetingDetail() {
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [reanalyze, setReanalyze] = useState(false);
+  const [projectDialog, setProjectDialog] = useState(false);
 
   const { data, error, loading, reload, setData } = useAsync(() => loadBundle(id), [id], {
     pollMs: 2000,
@@ -125,6 +131,21 @@ function MeetingDetail() {
         title={meeting.title}
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
+            {meeting.project ? (
+              <Link
+                href={`/projects/${meeting.project.id}`}
+                className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-xs text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300"
+                title="프로젝트로 이동"
+              >
+                <Icon name="folder" className="h-3.5 w-3.5" />
+                <span className="font-mono">{meeting.project.project_code}</span> {meeting.project.name}
+              </Link>
+            ) : (
+              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">프로젝트 미지정</span>
+            )}
+            <button type="button" onClick={() => setProjectDialog(true)} className="text-xs text-indigo-600 hover:underline dark:text-indigo-400">
+              {meeting.project ? "변경" : "프로젝트 연결"}
+            </button>
             <JobStatusBadge status={meeting.status} />
             <span>{formatDate(meeting.meeting_date)}</span>
             {meeting.attendees.length > 0 && <span>· {meeting.attendees.join(", ")}</span>}
@@ -143,6 +164,18 @@ function MeetingDetail() {
             </Button>
           </>
         }
+      />
+
+      <MeetingProjectDialog
+        open={projectDialog}
+        meeting={meeting}
+        onClose={() => setProjectDialog(false)}
+        onSaved={(m) => {
+          setData({ ...data, meeting: m });
+          setProjectDialog(false);
+          setNotice(m.project ? `프로젝트 "${m.project.name}"에 연결했습니다.` : "프로젝트 연결을 해제했습니다.");
+          setTimeout(() => setNotice(null), 2500);
+        }}
       />
 
       {actionError && (
@@ -171,6 +204,7 @@ function MeetingDetail() {
         }}
         tabs={[
           { id: "minutes", label: "회의록" },
+          ...(meeting.project ? [{ id: "project" as Tab, label: "프로젝트 메모리" }] : []),
           { id: "transcript", label: "전사문", count: transcript?.segments.length },
           { id: "documents", label: "문서 · 이메일" },
           { id: "info", label: "회의 정보" },
@@ -180,24 +214,33 @@ function MeetingDetail() {
       <div className="mt-6">
         {tab === "minutes" &&
           (minutes ? (
-            <Card
-              title={editing ? "회의록 편집" : `회의록 · ${minutes.llm_model}`}
-              action={
-                !editing && (
-                  <Button variant="secondary" icon="edit" onClick={() => setEditing(true)}>
-                    편집
-                  </Button>
-                )
-              }
-            >
-              {editing ? <MinutesEditor initial={minutes} onSave={save} onCancel={() => setEditing(false)} /> : <MinutesView meeting={meeting} minutes={minutes} onJump={jump} />}
-            </Card>
+            <div className="space-y-6">
+              {minutes.continuity_analysis && !editing && <ContinuityView meetingId={meeting.id} minutes={minutes} onJump={jump} />}
+              <Card
+                title={editing ? "회의록 편집" : `회의록 · ${minutes.llm_model}`}
+                action={
+                  !editing && (
+                    <Button variant="secondary" icon="edit" onClick={() => setEditing(true)}>
+                      편집
+                    </Button>
+                  )
+                }
+              >
+                {editing ? <MinutesEditor initial={minutes} onSave={save} onCancel={() => setEditing(false)} /> : <MinutesView meeting={meeting} minutes={minutes} onJump={jump} />}
+              </Card>
+            </div>
           ) : (
             <Card>
               <EmptyState icon="cpu" title="회의록이 아직 생성되지 않았습니다." description={isProcessing(meeting.status) ? "AI 처리가 끝나면 자동으로 표시됩니다." : "처리에 실패했습니다. 위에서 다시 처리할 수 있습니다."} />
             </Card>
           ))}
 
+        {tab === "project" && meeting.project && (
+          <div className="space-y-6">
+            <ProjectMemoryPanel key={`${meeting.id}-${minutes?.updated_at ?? ""}`} meetingId={meeting.id} projectName={meeting.project.name} />
+            <HistoricalContextCard ctx={minutes?.historical_context} />
+          </div>
+        )}
         {tab === "transcript" && (
           <div className="space-y-6">
             {transcript && transcript.segments.some((s) => s.speaker) && (
@@ -265,6 +308,8 @@ function MeetingDetail() {
         currentModel={minutes?.llm_model ?? null}
         edited={!!minutes?.edited}
         hasTranscript={!!transcript}
+        projectName={meeting.project?.name ?? null}
+        previousOptions={minutes?.historical_context?.options ?? null}
         onClose={() => setReanalyze(false)}
         onQueued={() => {
           setActionError(null);

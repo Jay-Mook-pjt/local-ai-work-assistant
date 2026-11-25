@@ -4,9 +4,9 @@ import { useState, type ReactNode } from "react";
 import { Icon } from "@/components/common/Icon";
 import { Alert, Button } from "@/components/common/ui";
 import { RowListInput } from "@/components/meeting/ListInput";
-import { ACTION_STATUS_LABEL } from "@/lib/format";
+import { ACTION_STATUS_LABEL, statusOptions } from "@/lib/format";
 import { newId } from "@/lib/id";
-import { ACTION_STATUSES, UNKNOWN, type ActionItem, type ActionStatus, type Decision, type DiscussionItem, type MeetingMinutes } from "@/types/meeting";
+import { UNKNOWN, type ActionItem, type ActionStatus, type Decision, type DiscussionItem, type MeetingMinutes } from "@/types/meeting";
 
 function Block({ title, children, onAdd, addLabel }: { title: string; children: ReactNode; onAdd?: () => void; addLabel?: string }) {
   return (
@@ -119,7 +119,7 @@ export function MinutesEditor({ initial, onSave, onCancel }: { initial: MeetingM
               <input className={small} value={a.assignee} placeholder="담당자" onChange={(e) => patch("action_items", upd(m.action_items, i, { assignee: e.target.value }))} aria-label="담당자" />
               <input className={small} value={a.deadline} placeholder="기한" onChange={(e) => patch("action_items", upd(m.action_items, i, { deadline: e.target.value }))} aria-label="기한" />
               <select className={small} value={a.status} onChange={(e) => patch("action_items", upd(m.action_items, i, { status: e.target.value as ActionStatus }))} aria-label="상태">
-                {ACTION_STATUSES.map((s) => (
+                {statusOptions(a.status).map((s) => (
                   <option key={s} value={s}>
                     {ACTION_STATUS_LABEL[s]}
                   </option>

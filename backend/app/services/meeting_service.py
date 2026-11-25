@@ -7,9 +7,10 @@ from datetime import UTC, date, datetime
 from sqlalchemy import String, case, cast, func, or_, select, union
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import ActionItem, Document, Job, Meeting, MeetingMinutes, Transcript
+from app.models import ActionItem, Document, DocumentChunk, Job, Meeting, MeetingMinutes, MeetingRelation, Project, ProjectDecision, ProjectIssue, ProjectMemory, Transcript
 from app.schemas.meeting import (
     ACTIVE_JOB_STATUSES,
+    CLOSED_ACTION_STATUSES,
     ActionItemOut,
     ActionItemWithMeeting,
     ActiveJobOut,
@@ -20,6 +21,7 @@ from app.schemas.meeting import (
     MinutesUpdate,
     RecentDocumentOut,
 )
+from app.agents import continuity_agent
 from app.services import storage
 
 log = logging.getLogger(__name__)
@@ -27,6 +29,19 @@ log = logging.getLogger(__name__)
 
 class NotFoundError(Exception):
     pass
+
+
+class ConflictError(Exception):
+    pass
+
+
+def _usable_project(db: Session, project_id: str) -> Project:
+    p = db.get(Project, project_id)
+    if p is None:
+        raise NotFoundError("프로젝트를 찾을 수 없습니다.")
+    if p.status == "ARCHIVED":
+        raise ConflictError(f"보관된 프로젝트({p.name})에는 회의를 연결할 수 없습니다. 프로젝트 상태를 먼저 변경하세요.")
+    return p
 
 
 def _like(q: str) -> str:
@@ -43,6 +58,8 @@ def get_meeting(db: Session, meeting_id: str) -> Meeting:
 
 
 def create_meeting(db: Session, data: MeetingCreate) -> Meeting:
+    if data.project_id:
+        _usable_project(db, data.project_id)
     m = Meeting(**data.model_dump(), status="PENDING")
     db.add(m)
     db.commit()
@@ -52,9 +69,20 @@ def create_meeting(db: Session, data: MeetingCreate) -> Meeting:
 
 
 def list_meetings(
-    db: Session, q: str | None = None, date_from: date | None = None, date_to: date | None = None, status: str | None = None, limit: int = 200
+    db: Session,
+    q: str | None = None,
+    date_from: date | None = None,
+    date_to: date | None = None,
+    status: str | None = None,
+    limit: int = 200,
+    project: str | None = None,
 ) -> list[Meeting]:
+    """`project`: a project id, or "none" for meetings without a project."""
     stmt = select(Meeting).options(selectinload(Meeting.audio))
+    if project == "none":
+        stmt = stmt.where(Meeting.project_id.is_(None))
+    elif project:
+        stmt = stmt.where(Meeting.project_id == project)
     if status:
         stmt = stmt.where(Meeting.status == status)
     if date_from:
@@ -109,14 +137,33 @@ def minutes_out(db: Session, meeting_id: str) -> MinutesOut | None:
         review_notes=mn.review_notes or [],
         edited=mn.edited,
         updated_at=mn.updated_at,
+        historical_context=mn.historical_context,
+        continuity_analysis=_continuity_for_display(db, mn),
     )
 
 
+def _continuity_for_display(db: Session, mn: MeetingMinutes) -> dict | None:
+    """Display enrichment must never break reading or saving minutes: fall back to the stored analysis."""
+    try:
+        return continuity_agent.annotate(db, mn)
+    except Exception:  # noqa: BLE001
+        log.exception("Could not annotate continuity of meeting %s", mn.meeting_id)
+        return {k: v for k, v in (mn.continuity or {}).items() if k != "answers"} or None
+
+
 def save_minutes(
-    db: Session, meeting_id: str, data: MinutesUpdate, *, llm_model: str | None = None, edited: bool = True, review_notes: list[str] | None = None
+    db: Session,
+    meeting_id: str,
+    data: MinutesUpdate,
+    *,
+    llm_model: str | None = None,
+    edited: bool = True,
+    review_notes: list[str] | None = None,
+    historical_context: dict | None = None,
+    continuity: dict | None = None,
 ) -> MinutesOut:
     """Replace the minutes and action items. Existing action item ids are kept."""
-    get_meeting(db, meeting_id)
+    meeting = get_meeting(db, meeting_id)
     mn = db.scalar(select(MeetingMinutes).where(MeetingMinutes.meeting_id == meeting_id))
     if mn is None:
         mn = MeetingMinutes(meeting_id=meeting_id, llm_model=llm_model or "")
@@ -131,6 +178,8 @@ def save_minutes(
         mn.llm_model = llm_model
     if review_notes is not None:  # set by AI analysis; user edits keep the existing notes
         mn.review_notes = review_notes
+        mn.historical_context = historical_context  # each AI analysis records what it was given
+        mn.continuity = continuity
     mn.updated_at = datetime.now(UTC)
 
     existing = {a.id: a for a in db.scalars(select(ActionItem).where(ActionItem.meeting_id == meeting_id))}
@@ -144,6 +193,7 @@ def save_minutes(
         for k, v in values.items():
             setattr(row, k, v)
         row.position = pos
+        row.project_id = meeting.project_id  # tasks always follow their meeting's project
         db.flush()
         keep.add(row.id)
     for aid, row in existing.items():
@@ -163,7 +213,7 @@ def update_action_status(db: Session, meeting_id: str, item_id: str, status: str
 
 
 def list_action_items(db: Session, status: str | None = None, assignee: str | None = None, limit: int = 500) -> list[ActionItemWithMeeting]:
-    order = case({"IN_PROGRESS": 0, "PENDING": 1, "DONE": 2}, value=ActionItem.status, else_=3)
+    order = case({"DELAYED": 0, "IN_PROGRESS": 1, "PENDING": 2, "UNKNOWN": 3, "ON_HOLD": 4, "DONE": 5, "COMPLETED": 5, "CANCELLED": 6}, value=ActionItem.status, else_=3)
     stmt = (
         select(ActionItem, Meeting.title, Meeting.meeting_date)
         .join(Meeting, Meeting.id == ActionItem.meeting_id)
@@ -171,7 +221,7 @@ def list_action_items(db: Session, status: str | None = None, assignee: str | No
         .limit(limit)
     )
     if status == "OPEN":
-        stmt = stmt.where(ActionItem.status != "DONE")
+        stmt = stmt.where(ActionItem.status.not_in(CLOSED_ACTION_STATUSES))
     elif status:
         stmt = stmt.where(ActionItem.status == status)
     if assignee:
@@ -197,7 +247,7 @@ def dashboard(db: Session) -> DashboardOut:
         total_meetings=db.scalar(select(func.count()).select_from(Meeting)) or 0,
         meetings_this_month=db.scalar(select(func.count()).select_from(Meeting).where(Meeting.meeting_date >= month_start)) or 0,
         processing=db.scalar(select(func.count()).select_from(Meeting).where(Meeting.status.in_(ACTIVE_JOB_STATUSES), Meeting.latest_job_id.is_not(None))) or 0,
-        open_action_items=db.scalar(select(func.count()).select_from(ActionItem).where(ActionItem.status != "DONE")) or 0,
+        open_action_items=db.scalar(select(func.count()).select_from(ActionItem).where(ActionItem.status.not_in(CLOSED_ACTION_STATUSES))) or 0,
         recent_meetings=[MeetingOut.model_validate(m) for m in db.scalars(select(Meeting).options(selectinload(Meeting.audio)).order_by(Meeting.created_at.desc()).limit(5))],
         active_jobs=[ActiveJobOut(meeting_title=titles.get(j.meeting_id, "-"), **_job_dict(j)) for j in active],
         recent_documents=[RecentDocumentOut(meeting_title=titles.get(d.meeting_id, "-"), id=d.id, meeting_id=d.meeting_id, filename=d.filename, size_bytes=d.size_bytes, created_at=d.created_at) for d in docs],
@@ -258,4 +308,47 @@ def set_speaker_names(db: Session, meeting: Meeting, names: dict[str, str]) -> M
     meeting.speaker_names = names or None
     db.commit()
     db.refresh(meeting)
+    return meeting
+
+
+def project_records_for_meeting(db: Session, meeting: Meeting) -> dict[str, int]:
+    """Project-level records of the meeting's current project that point at this meeting."""
+    if not meeting.project_id:
+        return {}
+    pid, mid = meeting.project_id, meeting.id
+
+    def n(model, *conds) -> int:
+        return db.scalar(select(func.count()).select_from(model).where(model.project_id == pid, *conds)) or 0
+
+    counts = {  # user-confirmed records only; rejections are mere "do not propose again" markers
+        "decisions": n(ProjectDecision, ProjectDecision.meeting_id == mid, ProjectDecision.review_status == "CONFIRMED"),
+        "issues": n(ProjectIssue, ProjectIssue.meeting_id == mid, ProjectIssue.review_status == "CONFIRMED"),
+        "relations": n(MeetingRelation, or_(MeetingRelation.source_meeting_id == mid, MeetingRelation.target_meeting_id == mid)),
+        "memory": n(ProjectMemory, ProjectMemory.source_meeting_id == mid, ProjectMemory.review_status == "CONFIRMED"),
+    }
+    return {k: v for k, v in counts.items() if v}
+
+
+def set_meeting_project(db: Session, meeting: Meeting, project_id: str | None) -> Meeting:
+    """Links, moves or unlinks a meeting. Its action items follow; search chunks are rebuilt later.
+
+    Refused when the current project already holds records derived from this meeting
+    (they would otherwise reference a meeting of another project)."""
+    if meeting.project_id == project_id:
+        return meeting
+    if project_id:
+        _usable_project(db, project_id)
+    held = project_records_for_meeting(db, meeting)
+    if held:
+        labels = {"decisions": "결정사항", "issues": "이슈", "relations": "회의 관계", "memory": "프로젝트 메모리"}
+        detail = ", ".join(f"{labels[k]} {v}건" for k, v in held.items())
+        raise ConflictError(f"이 회의에서 나온 프로젝트 기록({detail})이 현재 프로젝트에 있어 연결을 바꿀 수 없습니다. 해당 기록을 먼저 정리하세요.")
+    db.query(DocumentChunk).filter(DocumentChunk.meeting_id == meeting.id).delete(synchronize_session=False)
+    for model, col in ((ProjectDecision, ProjectDecision.meeting_id), (ProjectIssue, ProjectIssue.meeting_id), (ProjectMemory, ProjectMemory.source_meeting_id)):
+        db.query(model).filter(col == meeting.id, model.review_status != "CONFIRMED").delete(synchronize_session=False)
+    db.query(ActionItem).filter(ActionItem.meeting_id == meeting.id).update({ActionItem.project_id: project_id}, synchronize_session=False)
+    meeting.project_id = project_id
+    db.commit()
+    db.refresh(meeting)
+    log.info("Meeting %s project -> %s", meeting.id, project_id)
     return meeting

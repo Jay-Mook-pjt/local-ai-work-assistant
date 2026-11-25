@@ -70,5 +70,14 @@ def _add_missing_columns() -> None:
             for col in table.columns:
                 if col.name not in existing and col.nullable:
                     ddl = col.type.compile(dialect=engine.dialect)
+                    # SQLite allows a REFERENCES clause on ADD COLUMN when the default is NULL.
+                    for fk in col.foreign_keys:
+                        ddl += f' REFERENCES "{fk.column.table.name}" ("{fk.column.name}")'
+                        if fk.ondelete:
+                            ddl += f" ON DELETE {fk.ondelete}"
                     conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{col.name}" {ddl}'))
                     logging.getLogger(__name__).info("Added column %s.%s", table.name, col.name)
+        # Indexes on columns added above (create_all only indexes tables it creates).
+        for table in Base.metadata.sorted_tables:
+            for index in table.indexes:
+                index.create(conn, checkfirst=True)

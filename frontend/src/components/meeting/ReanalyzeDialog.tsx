@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Alert, ConfirmDialog } from "@/components/common/ui";
 import { analyzeMeeting, getSettings } from "@/services/meetings";
+import type { AnalyzeOptions } from "@/types/meeting";
 
 /**
  * Re-runs the AI analysis, optionally with another LLM, to compare models.
@@ -14,6 +15,8 @@ export function ReanalyzeDialog({
   currentModel,
   edited,
   hasTranscript,
+  projectName,
+  previousOptions,
   onClose,
   onQueued,
 }: {
@@ -22,6 +25,9 @@ export function ReanalyzeDialog({
   currentModel: string | null;
   edited: boolean;
   hasTranscript: boolean;
+  /** PHASE 8-5: the meeting's project (null = none → no history options) */
+  projectName?: string | null;
+  previousOptions?: AnalyzeOptions | null;
   onClose: () => void;
   onQueued: () => void;
 }) {
@@ -29,6 +35,8 @@ export function ReanalyzeDialog({
   const [model, setModel] = useState("");
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   const [retranscribe, setRetranscribe] = useState(false);
+  const [useHistory, setUseHistory] = useState(true);
+  const [includePending, setIncludePending] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,7 +59,12 @@ export function ReanalyzeDialog({
     setBusy(true);
     setError(null);
     try {
-      await analyzeMeeting(meetingId, { llm_model: model || undefined, overwrite_edited: confirmOverwrite, retranscribe });
+      await analyzeMeeting(meetingId, {
+        llm_model: model || undefined,
+        overwrite_edited: confirmOverwrite,
+        retranscribe,
+        ...(projectName ? { use_project_history: useHistory, include_pending_actions: includePending, history_meeting_ids: previousOptions?.history_meeting_ids ?? null } : {}),
+      });
       onQueued();
       onClose();
     } catch (e) {
@@ -92,6 +105,20 @@ export function ReanalyzeDialog({
           </label>
         ) : (
           <p className="text-xs">음성 인식부터 실행합니다.</p>
+        )}
+        {projectName && (
+          <div className="space-y-1.5 rounded-lg bg-slate-50 p-3 text-xs dark:bg-slate-800/60">
+            <label className="flex items-start gap-2">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-indigo-600" checked={useHistory} onChange={(e) => setUseHistory(e.target.checked)} />
+              <span>
+                프로젝트 &lsquo;{projectName}&rsquo;의 과거 회의를 참고해 분석 <span className="muted">(이 회의보다 앞선 회의만)</span>
+              </span>
+            </label>
+            <label className={`flex items-start gap-2 ${useHistory ? "" : "opacity-50"}`}>
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-indigo-600" disabled={!useHistory} checked={includePending} onChange={(e) => setIncludePending(e.target.checked)} />
+              <span>미완료 업무 함께 참고</span>
+            </label>
+          </div>
         )}
         {edited && (
           <label className="flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">

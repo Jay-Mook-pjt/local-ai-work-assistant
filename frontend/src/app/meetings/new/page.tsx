@@ -1,13 +1,15 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
 import { Alert, Button, Card, Field, LinkButton, Loading, PageHeader, ProgressBar } from "@/components/common/ui";
 import { AudioDropzone } from "@/components/meeting/AudioDropzone";
 import { ChipInput, RowListInput } from "@/components/meeting/ListInput";
+import { ProjectContextSummary, ProjectSelect } from "@/components/project/ProjectPicker";
 import { readAudioDuration } from "@/lib/audioValidation";
 import { todayIso } from "@/lib/format";
 import { createMeeting, type CreateStep } from "@/services/meetings";
+import type { AnalyzeOptions } from "@/types/meeting";
 
 const INSTRUCTION_PRESETS = [
   "담당자별 업무와 후속 조치를 중심으로 정리해 줘.",
@@ -20,6 +22,10 @@ type Errors = Partial<Record<"title" | "meeting_date" | "agenda" | "audio", stri
 
 function NewMeetingForm() {
   const router = useRouter();
+  const search = useSearchParams();
+  const presetProject = search.get("project");
+  const [projectId, setProjectId] = useState(presetProject && /^[0-9a-f]{32}$/.test(presetProject) ? presetProject : "");
+  const [memoryOptions, setMemoryOptions] = useState<AnalyzeOptions>({});
   const [title, setTitle] = useState("");
   const [date, setDate] = useState(todayIso);
   const [attendees, setAttendees] = useState<string[]>([]);
@@ -73,9 +79,11 @@ function NewMeetingForm() {
           purpose: purpose.trim(),
           agenda: agenda.map((a) => a.trim()).filter(Boolean),
           instructions: instructions.trim(),
+          project_id: projectId || null,
         },
         file,
         (st, ratio) => setStep({ step: st, ratio }),
+        projectId ? memoryOptions : {},
       );
       router.push(`/meetings/${meeting.id}`);
     } catch (err) {
@@ -142,6 +150,29 @@ function NewMeetingForm() {
         </div>
 
         <div className="space-y-6">
+          <Card title="프로젝트">
+            <Field label="이 회의가 속한 프로젝트" htmlFor="project" hint="선택 사항 · 나중에 회의 화면에서 연결하거나 바꿀 수 있습니다.">
+              <ProjectSelect
+                id="project"
+                value={projectId}
+                onChange={(id) => {
+                  setProjectId(id);
+                  setMemoryOptions({}); // selections belong to the previous project
+                }}
+              />
+            </Field>
+            {projectId && (
+              <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+                <ProjectContextSummary
+                  projectId={projectId}
+                  query={{ title, agenda: agenda.filter((a) => a.trim()), purpose, meeting_date: date || null }}
+                  options={memoryOptions}
+                  onOptionsChange={setMemoryOptions}
+                />
+              </div>
+            )}
+          </Card>
+
           <Card title="음성 파일">
             <AudioDropzone
               file={file}

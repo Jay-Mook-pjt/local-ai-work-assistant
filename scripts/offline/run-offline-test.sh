@@ -4,12 +4,18 @@
 # sandbox that blocks every outbound connection and DNS (loopback only), with an
 # isolated database/storage, then drives the app end to end.
 #
+# Usage: scripts/offline/run-offline-test.sh [check]      check = offline_check (default) | project_memory_e2e
+#        SANDBOX=0 scripts/offline/run-offline-test.sh ...  same isolated stack, network not blocked
+#
 # The regular services are stopped during the test and started again afterwards.
 # The regular Homebrew Ollama service keeps running; the sandboxed copy listens on
 # :11435 and reads the same model store (OLLAMA_NOPRUNE so nothing is deleted).
 set -euo pipefail
 source "$(dirname "$0")/../_common.sh"
 SB="$ROOT/scripts/offline/no-network.sb"
+CHECK="${1:-offline_check}"
+[[ "$CHECK" =~ ^(offline_check|project_memory_e2e)$ ]] || { echo "unknown check: $CHECK" >&2; exit 2; }
+SANDBOX="${SANDBOX:-1}"
 DATA="$(mktemp -d -t lawa-offline-data)"
 OLLAMA_PORT=11435
 PIDS=()
@@ -35,7 +41,8 @@ export OLLAMA_BASE_URL="http://127.0.0.1:$OLLAMA_PORT" DIARIZATION_ENABLED=true 
 export SMTP_HOST=127.0.0.1 SMTP_PORT=2525 SMTP_USE_TLS=false SMTP_USERNAME= SMTP_PASSWORD= SMTP_KEYCHAIN_SERVICE= SMTP_FROM=minutes@internal.test
 export HF_HOME="$DATA/empty-hf-home"   # no Hugging Face cache: models must come from models/
 
-run_sb() { sandbox-exec -f "$SB" "$@"; }
+run_sb() { if [[ "$SANDBOX" == "1" ]]; then sandbox-exec -f "$SB" "$@"; else "$@"; fi; }
+echo "[offline] check=$CHECK sandbox=$SANDBOX data=$DATA"
 
 echo "[offline] sandboxed Ollama :$OLLAMA_PORT"
 OLLAMA_HOST="127.0.0.1:$OLLAMA_PORT" OLLAMA_NO_CLOUD=1 OLLAMA_NOPRUNE=1 \
@@ -53,4 +60,4 @@ ALL=$(for p in "${PIDS[@]}"; do echo "$p"; pgrep -P "$p" || true; for c in $(pgr
 
 cd "$ROOT/backend"
 OFFLINE_DATA_DIR="$DATA" OFFLINE_PIDS="$ALL" E2E_OLLAMA="http://127.0.0.1:$OLLAMA_PORT" E2E_LOG_DIR="$DATA/logs" \
-  .venv/bin/python -u -m tests.integration.offline_check
+  SANDBOX="$SANDBOX" .venv/bin/python -u -m "tests.integration.$CHECK"

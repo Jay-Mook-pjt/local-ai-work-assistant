@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatDate, formatDuration, formatTimestamp, isProcessing } from "@/lib/format";
+import { formatBytes, formatDate, formatDuration, formatTimestamp, isProcessing, statusOptions } from "@/lib/format";
 
 describe("format", () => {
   it("formatTimestamp", () => {
@@ -31,5 +31,11 @@ describe("format", () => {
     expect(isProcessing("TRANSCRIBING")).toBe(true);
     expect(isProcessing("COMPLETED")).toBe(false);
     expect(isProcessing("FAILED")).toBe(false);
+  });
+
+  it("statusOptions keeps an unusual current status selectable", () => {
+    expect(statusOptions("PENDING")).not.toContain("COMPLETED");
+    expect(statusOptions("COMPLETED")).toContain("COMPLETED");
+    expect(statusOptions("COMPLETED")[0]).toBe("PENDING");
   });
 });

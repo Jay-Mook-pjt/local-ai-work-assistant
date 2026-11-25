@@ -1,4 +1,4 @@
-import type { ActionStatus, JobStatus } from "@/types/meeting";
+import { ACTION_STATUSES, type ActionStatus, type JobStatus } from "@/types/meeting";
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -60,8 +60,19 @@ export const ACTION_STATUS_LABEL: Record<ActionStatus, string> = {
   PENDING: "대기",
   IN_PROGRESS: "진행 중",
   DONE: "완료",
+  COMPLETED: "완료",
+  DELAYED: "지연",
+  ON_HOLD: "보류",
+  CANCELLED: "취소",
+  UNKNOWN: "확인 필요",
 };
 
 export function isProcessing(status: JobStatus): boolean {
   return status !== "COMPLETED" && status !== "FAILED";
+}
+
+/** Status choices for a select: the usual ones plus the current value if it is not among them
+ * (e.g. COMPLETED set by an approved change) — otherwise the select would silently show "대기". */
+export function statusOptions(current: ActionStatus): ActionStatus[] {
+  return (ACTION_STATUSES as readonly ActionStatus[]).includes(current) ? [...ACTION_STATUSES] : [...ACTION_STATUSES, current];
 }

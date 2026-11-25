@@ -2,7 +2,7 @@ from fastapi import APIRouter, Body, HTTPException, status
 from sqlalchemy import select
 
 from app.api.deps import DB, MeetingDep
-from app.models import MeetingMinutes
+from app.models import Meeting, MeetingMinutes
 from app.schemas.meeting import AnalyzeRequest, JobOut
 from app.services import job_service, llm_service, settings_service
 
@@ -28,7 +28,12 @@ def analyze(meeting: MeetingDep, db: DB, body: AnalyzeRequest = Body(default_fac
                 raise HTTPException(422, f"Ollama에 설치되지 않은 모델입니다: {body.llm_model}")
         except llm_service.LLMError as exc:
             raise HTTPException(503, str(exc)) from exc
+    if body.history_meeting_ids:
+        # Only earlier meetings of the same project may be referenced (strict project scope).
+        ok = set(db.scalars(select(Meeting.id).where(Meeting.id.in_(body.history_meeting_ids), Meeting.project_id == meeting.project_id, Meeting.id != meeting.id)))
+        if not meeting.project_id or ok != set(body.history_meeting_ids):
+            raise HTTPException(422, "참조할 과거 회의는 같은 프로젝트의 다른 회의만 선택할 수 있습니다.")
     try:
-        return JobOut.model_validate(job_service.enqueue(db, meeting, llm_model=model, retranscribe=body.retranscribe))
+        return JobOut.model_validate(job_service.enqueue(db, meeting, llm_model=model, retranscribe=body.retranscribe, options=body.job_options()))
     except job_service.JobConflictError as exc:
         raise HTTPException(409, str(exc)) from exc

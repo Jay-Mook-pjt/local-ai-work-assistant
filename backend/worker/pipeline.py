@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.agents import meeting_agent
+from app.agents import meeting_agent, project_memory_agent
 from app.config import get_settings
 from app.models import Job, Meeting, Transcript
 from app.services import diarization_service, glossary_service, job_service, llm_service, media, meeting_service, resource_monitor, settings_service, storage, stt_service
@@ -159,15 +159,23 @@ def analyze(ctx: Context) -> None:
         else:
             ctx.progress("GENERATING", 85 + 10 * i, f"회의록 통합 및 근거 검증 중 · {model}")
 
+    # PHASE 8-5: earlier meetings of the same project (read-only; nothing in the project changes here)
+    past = project_memory_agent.PastContext()
+    if ctx.meeting.project_id and (ctx.job.options or {}).get("use_project_history", True):
+        ctx.progress("ANALYZING", 55, "프로젝트 과거 회의 참조 중")
+        past = project_memory_agent.build(ctx.db, ctx.meeting, ctx.segments, ctx.job.options)
+        ctx.timer.mark("project_history")
     try:
         result = meeting_agent.analyze(
-            ctx.meeting, ctx.segments, model=model, on_progress=on_progress, chat=ctx.chat_fn, glossary=glossary_service.prompt_block(ctx.db)
+            ctx.meeting, ctx.segments, model=model, on_progress=on_progress, chat=ctx.chat_fn, glossary=glossary_service.prompt_block(ctx.db), past=past
         )
     except llm_service.LLMError as exc:
         raise PipelineError(str(exc)) from exc
     ctx.timer.mark("llm")
     notes = ctx.notes + result.notes
-    meeting_service.save_minutes(ctx.db, ctx.meeting.id, result.minutes, llm_model=result.model, edited=False, review_notes=notes)
+    meeting_service.save_minutes(
+        ctx.db, ctx.meeting.id, result.minutes, llm_model=result.model, edited=False, review_notes=notes, historical_context=past.snapshot, continuity=result.continuity
+    )
     ctx.notes = notes
     ctx.timer.mark("save_minutes")
 

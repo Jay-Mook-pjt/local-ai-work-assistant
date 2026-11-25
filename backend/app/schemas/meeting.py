@@ -1,12 +1,14 @@
 """Request/response schemas. Field names match frontend/src/types/meeting.ts."""
 
 from datetime import date, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 JobStatus = Literal["PENDING", "UPLOADED", "PREPROCESSING", "TRANSCRIBING", "ANALYZING", "GENERATING", "COMPLETED", "FAILED"]
-ActionStatus = Literal["PENDING", "IN_PROGRESS", "DONE"]
+# Legacy PENDING / IN_PROGRESS / DONE plus the PHASE 8 task statuses (DONE and COMPLETED both mean finished).
+ActionStatus = Literal["PENDING", "IN_PROGRESS", "DONE", "COMPLETED", "DELAYED", "ON_HOLD", "CANCELLED", "UNKNOWN"]
+CLOSED_ACTION_STATUSES = ("DONE", "COMPLETED", "CANCELLED")
 ACTIVE_JOB_STATUSES = ("PENDING", "PREPROCESSING", "TRANSCRIBING", "ANALYZING", "GENERATING")
 UNKNOWN = "미확인"
 
@@ -29,6 +31,8 @@ class MeetingCreate(BaseModel):
     purpose: str = Field(default="", max_length=2000)
     agenda: list[str] = Field(default_factory=list, max_length=50)
     instructions: str = Field(default="", max_length=2000)
+    # PHASE 8: optional owning project (meetings without a project stay fully supported).
+    project_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
     @field_validator("title")
     @classmethod
@@ -54,6 +58,19 @@ class AudioFileOut(ORM):
     mime_type: str
 
 
+class ProjectRef(ORM):
+    id: str
+    name: str
+    project_code: str
+    status: str
+
+
+class MeetingProjectUpdate(BaseModel):
+    """Link (project id) or unlink (null) a meeting."""
+
+    project_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+
+
 class MeetingOut(ORM):
     id: str
     title: str
@@ -66,6 +83,8 @@ class MeetingOut(ORM):
     status: JobStatus
     latest_job_id: str | None
     speaker_names: dict[str, str] | None = None
+    project_id: str | None = None
+    project: ProjectRef | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -95,6 +114,7 @@ class JobOut(ORM):
     llm_model: str | None = None
     retranscribe: bool | None = None
     metrics: list[dict] | None = None
+    options: dict | None = None
     progress: int
     message: str | None
     error: str | None
@@ -108,6 +128,18 @@ class AnalyzeRequest(BaseModel):
     retranscribe: bool = False
     # Re-analysis replaces the minutes; edited minutes are only replaced when confirmed.
     overwrite_edited: bool = False
+    # PHASE 8-5 Project Memory (ignored for meetings without a project).
+    use_project_history: bool = True
+    include_pending_actions: bool = True
+    # Restrict the referenced past meetings to these (None = choose automatically).
+    history_meeting_ids: list[Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]] | None = Field(default=None, max_length=20)
+
+    def job_options(self) -> dict:
+        return {
+            "use_project_history": self.use_project_history,
+            "include_pending_actions": self.include_pending_actions,
+            "history_meeting_ids": self.history_meeting_ids,
+        }
 
 
 # ---- Transcript ---------------------------------------------------------------
@@ -152,6 +184,9 @@ class ActionItemIn(BaseModel):
     status: ActionStatus = "PENDING"
     evidence: str = Field(default="", max_length=2000)
     timestamp: str = Field(default=UNKNOWN, max_length=20)
+    # PHASE 8-6: this task continues an earlier one (same work, not a duplicate)
+    related_action_item_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    source_meeting_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
 
     @field_validator("assignee", "deadline", "timestamp")
     @classmethod
@@ -167,6 +202,8 @@ class ActionItemOut(ORM):
     status: ActionStatus
     evidence: str
     timestamp: str
+    related_action_item_id: str | None = None
+    source_meeting_id: str | None = None
 
 
 class MinutesUpdate(BaseModel):
@@ -195,6 +232,10 @@ class MinutesOut(BaseModel):
     review_notes: list[str] = Field(default_factory=list)
     edited: bool
     updated_at: datetime
+    # PHASE 8-5: past references the AI was given (None when no project history was used).
+    historical_context: dict | None = None
+    # PHASE 8-6: verified continuity with earlier meetings (AI analysis; changes need approval)
+    continuity_analysis: dict | None = None
 
 
 class ActionItemStatusUpdate(BaseModel):

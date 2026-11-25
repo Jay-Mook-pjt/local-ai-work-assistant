@@ -8,6 +8,7 @@ import { cx } from "@/components/common/ui";
 
 const NAV: { href: string; label: string; icon: IconName; match: (p: string) => boolean }[] = [
   { href: "/", label: "대시보드", icon: "dashboard", match: (p) => p === "/" },
+  { href: "/projects", label: "프로젝트", icon: "folder", match: (p) => p.startsWith("/projects") },
   { href: "/meetings", label: "회의록", icon: "meetings", match: (p) => p === "/meetings" || /^\/meetings\/(?!new)/.test(p) },
   { href: "/meetings/new", label: "새 회의록 생성", icon: "plus", match: (p) => p === "/meetings/new" },
   { href: "/history", label: "이력 · 후속 업무", icon: "history", match: (p) => p.startsWith("/history") },

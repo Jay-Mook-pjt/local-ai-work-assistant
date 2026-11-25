@@ -2,6 +2,7 @@
 import { NotFoundError, request, uploadWithProgress } from "@/services/api";
 import type {
   ActionItemWithMeeting,
+  AnalyzeOptions,
   AppSettings,
   ActionStatus,
   DashboardSummary,
@@ -32,11 +33,16 @@ export function listMeetings(filters: MeetingFilters = {}): Promise<Meeting[]> {
   if (filters.from) p.set("from", filters.from);
   if (filters.to) p.set("to", filters.to);
   if (filters.status && filters.status !== "ALL") p.set("status", filters.status);
+  if (filters.project && filters.project !== "ALL") p.set("project", filters.project);
   const qs = p.toString();
   return request<Meeting[]>(`/api/meetings${qs ? `?${qs}` : ""}`);
 }
 
 export const getMeeting = (id: string) => request<Meeting>(`/api/meetings/${enc(id)}`);
+
+/** Links a meeting to a project, moves it, or unlinks it (null). Its action items follow. */
+export const setMeetingProject = (id: string, projectId: string | null) =>
+  request<Meeting>(`/api/meetings/${enc(id)}/project`, { method: "PUT", json: { project_id: projectId } });
 
 export type CreateStep = "creating" | "uploading" | "queueing";
 
@@ -48,6 +54,7 @@ export async function createMeeting(
   input: MeetingCreateInput,
   file: File,
   onProgress?: (step: CreateStep, ratio?: number) => void,
+  options: AnalyzeOptions = {},
 ): Promise<{ meeting: Meeting; job: Job }> {
   onProgress?.("creating");
   const meeting = await request<Meeting>("/api/meetings", { method: "POST", json: input });
@@ -61,7 +68,7 @@ export async function createMeeting(
     throw e;
   }
   onProgress?.("queueing");
-  const job = await request<Job>(`/api/meetings/${enc(meeting.id)}/analyze`, { method: "POST" });
+  const job = await request<Job>(`/api/meetings/${enc(meeting.id)}/analyze`, { method: "POST", json: options });
   return { meeting, job };
 }
 
@@ -71,7 +78,7 @@ export const getJob = (id: string) => request<Job>(`/api/jobs/${enc(id)}`);
  * Queues (re-)analysis. Reuses the existing transcript when the audio is unchanged,
  * so re-running with another model only repeats the LLM step.
  */
-export const analyzeMeeting = (meetingId: string, opts: { llm_model?: string; overwrite_edited?: boolean; retranscribe?: boolean } = {}) =>
+export const analyzeMeeting = (meetingId: string, opts: { llm_model?: string; overwrite_edited?: boolean; retranscribe?: boolean } & AnalyzeOptions = {}) =>
   request<Job>(`/api/meetings/${enc(meetingId)}/analyze`, { method: "POST", json: opts });
 
 export const listGlossary = () => request<GlossaryTerm[]>("/api/glossary");

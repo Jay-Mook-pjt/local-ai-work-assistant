@@ -7,7 +7,16 @@ from string import Template
 PROMPT_DIR = Path(__file__).resolve().parents[1] / "prompts"
 # Active version per template. Older files are kept for comparison; bump a
 # version by adding <name>_vN.md and changing it here.
-PROMPT_VERSIONS = {"system": "v4", "chunk": "v2", "merge": "v2", "single": "v2"}
+PROMPT_VERSIONS = {
+    "system": "v4",
+    "chunk": "v2",
+    "merge": "v2",
+    "single": "v2",
+    # PHASE 8-5: used only when project history is given (meetings without it keep the prompts above)
+    "system_history": "v2",
+    "single_history": "v2",
+    "merge_history": "v2",
+}
 
 
 @cache
@@ -20,7 +29,9 @@ def render(name: str, **values: object) -> str:
     return _template(name).substitute({k: str(v) for k, v in values.items()})
 
 
-def system_prompt(glossary: str = "") -> str:
-    """System rules, plus the project glossary section when there is one."""
+def system_prompt(glossary: str = "", with_history: bool = False) -> str:
+    """System rules, plus the past-records rules and the glossary section when they apply."""
     base = render("system")
+    if with_history:
+        base = f"{base.rstrip()}\n\n{render('system_history').rstrip()}\n"
     return f"{base.rstrip()}\n\n{glossary}\n" if glossary else base

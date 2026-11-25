@@ -2,13 +2,18 @@
 
 Tables: meetings, audio_files, jobs, transcripts, meeting_minutes, action_items,
 email_history (as specified) + documents (generated DOCX files, used in PHASE 5).
+
+PHASE 8 (Project Memory): projects, project_decisions, project_issues,
+meeting_relations, project_memory, document_chunks; meetings.project_id and
+project columns on action_items. All additions are nullable/new tables so existing
+databases migrate in place (app.db.session._add_missing_columns).
 """
 
 import uuid
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, TypeDecorator
+from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, LargeBinary, String, Text, TypeDecorator, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
@@ -54,14 +59,17 @@ class Meeting(Base):
     latest_job_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
     # Names the user gave to diarized speakers: {"화자 1": "김민수 과장", ...}
     speaker_names: Mapped[dict[str, str] | None] = mapped_column(JSON, nullable=True)
+    # PHASE 8: owning project (optional). Removing a project only unlinks its meetings.
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    project: Mapped["Project | None"] = relationship(lazy="selectin")
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
     audio: Mapped["AudioFile | None"] = relationship(back_populates="meeting", cascade="all, delete-orphan", uselist=False)
     jobs: Mapped[list["Job"]] = relationship(back_populates="meeting", cascade="all, delete-orphan", order_by="Job.created_at")
     transcript: Mapped["Transcript | None"] = relationship(cascade="all, delete-orphan", uselist=False)
     minutes: Mapped["MeetingMinutes | None"] = relationship(cascade="all, delete-orphan", uselist=False)
-    action_items: Mapped[list["ActionItem"]] = relationship(cascade="all, delete-orphan", order_by="ActionItem.position")
+    action_items: Mapped[list["ActionItem"]] = relationship(cascade="all, delete-orphan", order_by="ActionItem.position", foreign_keys="ActionItem.meeting_id")
     documents: Mapped[list["Document"]] = relationship(cascade="all, delete-orphan", order_by="Document.created_at.desc()")
     emails: Mapped[list["EmailHistory"]] = relationship(cascade="all, delete-orphan", order_by="EmailHistory.sent_at.desc()")
 
@@ -95,6 +103,8 @@ class Job(Base):
     retranscribe: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # Per-stage time and memory records (app.services.resource_monitor).
     metrics: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
+    # PHASE 8-5 analysis options: {"use_project_history", "include_pending_actions", "history_meeting_ids"}
+    options: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     progress: Mapped[int] = mapped_column(Integer, default=0)
     message: Mapped[str | None] = mapped_column(Text, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -134,6 +144,11 @@ class MeetingMinutes(Base):
     llm_model: Mapped[str] = mapped_column(String(200), default="")
     # Grounding-check findings shown to the user ("검토가 필요한 항목").
     review_notes: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    # PHASE 8-5: the exact past-meeting references given to the AI for this analysis
+    # (kept so every continuity statement can be traced back to its source).
+    historical_context: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # PHASE 8-6: verified continuity analysis + the user's answers to its change proposals
+    continuity: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     edited: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
@@ -151,6 +166,16 @@ class ActionItem(Base):
     status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
     evidence: Mapped[str] = mapped_column(Text, default="")
     timestamp: Mapped[str] = mapped_column(String(20), default="미확인")
+    # PHASE 8 (all nullable; `task` is the task title). Statuses: legacy PENDING/IN_PROGRESS/DONE
+    # plus COMPLETED/DELAYED/ON_HOLD/CANCELLED/UNKNOWN. Existing values are never rewritten.
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    task_description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Meeting where this task was first registered (differs from meeting_id when carried over).
+    source_meeting_id: Mapped[str | None] = mapped_column(ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True, index=True)
+    # Earlier task this one continues (same work tracked across meetings).
+    related_action_item_id: Mapped[str | None] = mapped_column(ForeignKey("action_items.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=utcnow, nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=True)
 
 
 class Document(Base):
@@ -201,3 +226,118 @@ class GlossaryTerm(Base):
     aliases: Mapped[list[str]] = mapped_column(JSON, default=list)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+# ---- PHASE 8: Project Memory ------------------------------------------------------
+# review_status separates AI output from user-confirmed data:
+#   PROPOSED (AI suggestion, not yet applied) | CONFIRMED (user approved/entered) | REJECTED
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_code: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    name: Mapped[str] = mapped_column(String(200), index=True)
+    description: Mapped[str] = mapped_column(Text, default="")
+    customer_name: Mapped[str] = mapped_column(String(200), default="")
+    manager: Mapped[str] = mapped_column(String(200), default="")
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # PLANNED | IN_PROGRESS | ON_HOLD | COMPLETED | ARCHIVED
+    status: Mapped[str] = mapped_column(String(20), default="PLANNED", index=True)
+    keywords: Mapped[list[str]] = mapped_column(JSON, default=list)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+class ProjectDecision(Base):
+    __tablename__ = "project_decisions"
+    __table_args__ = (Index("ix_project_decisions_project_status", "project_id", "status"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    meeting_id: Mapped[str | None] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), nullable=True, index=True)
+    decision_content: Mapped[str] = mapped_column(Text)
+    decision_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # ACTIVE | CHANGED | ON_HOLD | CANCELLED | UNKNOWN
+    status: Mapped[str] = mapped_column(String(20), default="ACTIVE")
+    source_timestamp: Mapped[str] = mapped_column(String(20), default="미확인")
+    evidence: Mapped[str] = mapped_column(Text, default="")  # original utterance, kept as-is
+    # The decision this one replaces (shows before/after when a decision changes).
+    previous_decision_id: Mapped[str | None] = mapped_column(ForeignKey("project_decisions.id", ondelete="SET NULL"), nullable=True)
+    # Which minutes proposal this record answers (so an accepted/rejected item is not proposed again).
+    proposal_key: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    review_status: Mapped[str] = mapped_column(String(20), default="CONFIRMED", index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+class ProjectIssue(Base):
+    __tablename__ = "project_issues"
+    __table_args__ = (Index("ix_project_issues_project_status", "project_id", "status"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    meeting_id: Mapped[str | None] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), nullable=True, index=True)
+    issue_title: Mapped[str] = mapped_column(String(500))
+    issue_description: Mapped[str] = mapped_column(Text, default="")
+    severity: Mapped[str] = mapped_column(String(20), default="MEDIUM")  # LOW | MEDIUM | HIGH | CRITICAL
+    status: Mapped[str] = mapped_column(String(20), default="OPEN")  # OPEN | IN_PROGRESS | RESOLVED | ON_HOLD | UNKNOWN
+    assignee: Mapped[str] = mapped_column(String(200), default="미확인")
+    source_timestamp: Mapped[str] = mapped_column(String(20), default="미확인")
+    evidence: Mapped[str] = mapped_column(Text, default="")
+    related_issue_id: Mapped[str | None] = mapped_column(ForeignKey("project_issues.id", ondelete="SET NULL"), nullable=True)
+    # Which minutes proposal this record answers (so an accepted/rejected item is not proposed again).
+    proposal_key: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    review_status: Mapped[str] = mapped_column(String(20), default="CONFIRMED", index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+class MeetingRelation(Base):
+    __tablename__ = "meeting_relations"
+    __table_args__ = (UniqueConstraint("source_meeting_id", "target_meeting_id", "relation_type", name="uq_meeting_relation"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    source_meeting_id: Mapped[str] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), index=True)
+    target_meeting_id: Mapped[str] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), index=True)
+    # FOLLOW_UP | SAME_ISSUE | RELATED_DECISION | PROGRESS_UPDATE | REQUIRE_REVIEW
+    relation_type: Mapped[str] = mapped_column(String(30))
+    description: Mapped[str] = mapped_column(Text, default="")
+    review_status: Mapped[str] = mapped_column(String(20), default="CONFIRMED")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class ProjectMemory(Base):
+    __tablename__ = "project_memory"
+    __table_args__ = (Index("ix_project_memory_project_type", "project_id", "memory_type"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    memory_type: Mapped[str] = mapped_column(String(30))  # DECISION | ACTION | ISSUE | CHANGE | SUMMARY | NOTE
+    memory_content: Mapped[str] = mapped_column(Text)
+    source_meeting_id: Mapped[str | None] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), nullable=True, index=True)
+    source_record_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    importance: Mapped[int] = mapped_column(Integer, default=3)  # 1 (low) .. 5 (high)
+    # Which minutes proposal this record answers (so an accepted/rejected item is not proposed again).
+    proposal_key: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
+    review_status: Mapped[str] = mapped_column(String(20), default="CONFIRMED", index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+class DocumentChunk(Base):
+    """Search units for semantic retrieval (filled once local vector search is added, PHASE 8-4)."""
+
+    __tablename__ = "document_chunks"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    meeting_id: Mapped[str] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), index=True)
+    chunk_type: Mapped[str] = mapped_column(String(30))  # TRANSCRIPT | SUMMARY | DECISION | ACTION | ISSUE
+    chunk_content: Mapped[str] = mapped_column(Text)
+    embedding: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # float32 vector from a local model
+    meta: Mapped[dict[str, Any] | None] = mapped_column("metadata", JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

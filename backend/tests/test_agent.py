@@ -277,3 +277,20 @@ def test_next_meeting_checks_with_prefix_are_deduplicated():
     final = FINAL.model_copy(update={"open_issues": [], "next_meeting_checks": ["다음 회의에서 교육 자료 준비 상태를 확인하겠습니다.", "교육 자료 준비 상태 확인"]})
     r = review_agent.review(final, SEGMENTS, [], duration=1900)
     assert len(r.minutes.next_meeting_checks) == 1
+
+
+def test_deferred_decision_becomes_open_issue():
+    """E2E finding: '오늘 결정하지 않고 다음 회의에서 다시 보겠습니다' was recorded as a decision."""
+    from app.agents.llm_schemas import FinalMinutes
+    from app.agents.review_agent import review
+    from app.services.stt_service import Segment
+
+    segs = [Segment(1, 5, "테스트 서버 증설 여부는 오늘 결정하지 않고 다음 회의에서 다시 보겠습니다.", None), Segment(6, 9, "반올림 규칙은 절사로 확정합니다.", None)]
+    final = FinalMinutes(meeting_summary="s", decisions=[
+        {"content": "테스트 서버 증설 여부는 오늘 결정하지 않고 다음 회의에서 다시 보겠습니다", "evidence": "테스트 서버 증설 여부는 오늘 결정하지 않고 다음 회의에서 다시 보겠습니다", "timestamp": "00:00:01"},
+        {"content": "반올림 규칙은 절사로 확정", "evidence": "반올림 규칙은 절사로 확정합니다", "timestamp": "00:00:06"},
+    ])
+    r = review(final, segs, [])
+    assert [d.content for d in r.minutes.decisions] == ["반올림 규칙은 절사로 확정"]
+    assert any("테스트 서버 증설" in x for x in r.minutes.open_issues)
+    assert any("미결 사항으로 옮겼습니다" in n for n in r.notes)

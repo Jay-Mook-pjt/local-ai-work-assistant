@@ -6,7 +6,7 @@ import { JobStatusBadge } from "@/components/common/ui";
 import { formatDate, formatDuration } from "@/lib/format";
 import type { Meeting } from "@/types/meeting";
 
-export function MeetingList({ meetings, compact }: { meetings: Meeting[]; compact?: boolean }) {
+export function MeetingList({ meetings, compact, hideProject }: { meetings: Meeting[]; compact?: boolean; hideProject?: boolean }) {
   return (
     <ul className="divide-y divide-slate-200 dark:divide-slate-800">
       {meetings.map((m) => (
@@ -17,7 +17,14 @@ export function MeetingList({ meetings, compact }: { meetings: Meeting[]; compac
               <span className="text-sm leading-tight font-semibold">{Number(m.meeting_date.slice(8, 10))}</span>
             </div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium group-hover:text-indigo-600 dark:group-hover:text-indigo-400">{m.title}</p>
+              <p className="truncate text-sm font-medium group-hover:text-indigo-600 dark:group-hover:text-indigo-400">
+                {m.project && !hideProject && (
+                  <span className="mr-1.5 rounded bg-indigo-50 px-1.5 py-0.5 font-mono text-[11px] font-normal text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" title={m.project.name}>
+                    {m.project.project_code}
+                  </span>
+                )}
+                {m.title}
+              </p>
               <p className="muted mt-0.5 truncate text-xs">
                 {formatDate(m.meeting_date)}
                 {m.audio && ` · ${formatDuration(m.audio.duration_seconds)}`}

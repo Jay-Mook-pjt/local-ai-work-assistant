@@ -13,8 +13,11 @@ export const JOB_STATUSES = [
 ] as const;
 export type JobStatus = (typeof JOB_STATUSES)[number];
 
-export const ACTION_STATUSES = ["PENDING", "IN_PROGRESS", "DONE"] as const;
-export type ActionStatus = (typeof ACTION_STATUSES)[number];
+/** Statuses the user picks from. "DONE" is the single "완료" choice; COMPLETED (PHASE 8) means the same. */
+export const ACTION_STATUSES = ["PENDING", "IN_PROGRESS", "DONE", "DELAYED", "ON_HOLD", "CANCELLED", "UNKNOWN"] as const;
+export type ActionStatus = (typeof ACTION_STATUSES)[number] | "COMPLETED";
+export const CLOSED_ACTION_STATUSES: readonly ActionStatus[] = ["DONE", "COMPLETED", "CANCELLED"];
+export const isClosedAction = (s: ActionStatus) => CLOSED_ACTION_STATUSES.includes(s);
 
 /** Literal used by the AI (and the UI) for anything not stated in the meeting. */
 export const UNKNOWN = "미확인";
@@ -53,6 +56,9 @@ export interface Meeting {
   latest_job_id: string | null;
   /** User-given names for diarized speakers: {"화자 1": "김민수 과장"} */
   speaker_names: Record<string, string> | null;
+  /** Owning project (PHASE 8); null = not linked */
+  project_id?: string | null;
+  project?: ProjectRef | null;
   created_at: string;
   updated_at: string;
 }
@@ -89,6 +95,9 @@ export interface Decision {
 }
 
 export interface ActionItem {
+  /** PHASE 8-6: this task continues an earlier one (same work across meetings) */
+  related_action_item_id?: string | null;
+  source_meeting_id?: string | null;
   id: string;
   task: string;
   assignee: string;
@@ -111,6 +120,101 @@ export interface MeetingMinutes {
   review_notes: string[];
   edited: boolean;
   updated_at: string;
+  /** Past-meeting references the AI was given (PHASE 8-5); null when none were used. */
+  historical_context?: HistoricalContext | null;
+  /** Verified continuity with earlier meetings (PHASE 8-6/8-7); AI analysis, changes need approval. */
+  continuity_analysis?: ContinuityAnalysis | null;
+}
+
+/** Where an earlier record came from (+ what is confirmed now). */
+export interface ContinuitySource {
+  ref?: string;
+  meeting_id: string;
+  meeting_title: string;
+  meeting_date: string;
+  source_type?: string;
+  source_record_id?: string;
+  /** false when the source meeting has been deleted since */
+  source_exists?: boolean;
+  /** the record's status in the DB now (null if it no longer exists / has no status) */
+  current_status?: string | null;
+}
+
+export interface ContinuityTask extends ContinuitySource {
+  text: string;
+  task?: string;
+  assignee?: string | null;
+  deadline?: string | null;
+  previous_status?: string | null;
+  status?: string;
+  evidence?: string;
+  timestamp?: string;
+  note?: string;
+}
+
+export interface ContinuityDecision extends ContinuitySource {
+  before: string;
+  after: string;
+  change: "REAFFIRMED" | "CHANGED" | "CANCELLED" | "ON_HOLD";
+  evidence: string;
+  timestamp: string;
+}
+
+export interface ContinuityIssue extends ContinuitySource {
+  text: string;
+  status: string;
+  evidence: string;
+  timestamp: string;
+}
+
+export interface ContinuityAnalysis {
+  completed_items: ContinuityTask[];
+  ongoing_items: ContinuityTask[];
+  delayed_items: ContinuityTask[];
+  stopped_items: ContinuityTask[];
+  unconfirmed_items: ContinuityTask[];
+  carried_over_items: ContinuityTask[];
+  new_items: { task: string; assignee: string; deadline: string; timestamp: string }[];
+  changed_decisions: ContinuityDecision[];
+  reaffirmed_decisions: ContinuityDecision[];
+  resolved_issues: ContinuityIssue[];
+  unresolved_issues: ContinuityIssue[];
+  next_meeting_agenda: string[];
+  discussion_links?: { index: number; refs: { ref: string; meeting_id: string; meeting_title: string; meeting_date: string; source_type: string; text: string }[] }[];
+}
+
+/** One past record given to the AI as [P#]. */
+export interface HistoricalReference {
+  ref: string;
+  meeting_id: string;
+  meeting_title: string;
+  meeting_date: string;
+  source_type: string;
+  source_record_id: string;
+  relevance_reason: string;
+  text: string;
+  timestamp: string;
+  assignee?: string | null;
+  deadline?: string | null;
+  status?: string | null;
+  evidence?: string | null;
+}
+
+export interface HistoricalContext {
+  generated_at: string;
+  options: AnalyzeOptions;
+  query_terms: string[];
+  searched_meetings: number;
+  related_meetings: { meeting_id: string; meeting_title: string; meeting_date: string; relevance_reason: string; open_action_count: number }[];
+  references: HistoricalReference[];
+}
+
+/** Project Memory options for one analysis (ignored for meetings without a project). */
+export interface AnalyzeOptions {
+  use_project_history?: boolean;
+  include_pending_actions?: boolean;
+  /** null/undefined = choose automatically */
+  history_meeting_ids?: string[] | null;
 }
 
 export interface DocumentInfo {
@@ -169,6 +273,15 @@ export interface MeetingCreateInput {
   purpose: string;
   agenda: string[];
   instructions: string;
+  /** Optional owning project */
+  project_id?: string | null;
+}
+
+export interface ProjectRef {
+  id: string;
+  name: string;
+  project_code: string;
+  status: string;
 }
 
 export interface MeetingFilters {
@@ -176,6 +289,8 @@ export interface MeetingFilters {
   from?: string;
   to?: string;
   status?: JobStatus | "ALL";
+  /** project id, "none" (no project) or "ALL" */
+  project?: string;
 }
 
 /** Action item joined with its meeting, for cross-meeting views. */

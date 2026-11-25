@@ -1,9 +1,11 @@
 "use client";
 
-import type { ReactNode } from "react";
+import Link from "next/link";
+import { Fragment, type ReactNode } from "react";
 import { ActionStatusBadge, MaybeUnknown } from "@/components/common/ui";
+import { SourceChip } from "@/components/meeting/SourceChip";
 import { formatDate } from "@/lib/format";
-import type { Meeting, MeetingMinutes } from "@/types/meeting";
+import type { HistoricalReference, Meeting, MeetingMinutes } from "@/types/meeting";
 import { UNKNOWN } from "@/types/meeting";
 
 function Section({ n, title, children }: { n: number; title: string; children: ReactNode }) {
@@ -54,8 +56,32 @@ function ReviewNotes({ notes, edited }: { notes: string[]; edited: boolean }) {
   );
 }
 
+/** Text with the AI's "[P3]" source markers turned into links to the earlier meeting. */
+function RefText({ text, refs }: { text: string; refs: Map<string, HistoricalReference> }) {
+  if (!refs.size || !/\[P\d+\]/.test(text)) return <>{text}</>;
+  return (
+    <>
+      {text.split(/(\[P\d+\])/).map((part, i) => {
+        const r = refs.get(part.slice(1, -1));
+        return r ? (
+          <Fragment key={i}>
+            {" "}
+            <SourceChip s={r} />{" "}
+          </Fragment>
+        ) : (
+          <Fragment key={i}>{part}</Fragment>
+        );
+      })}
+    </>
+  );
+}
+
 /** Read-only minutes in the same 8-section order as the DOCX export. */
 export function MinutesView({ meeting, minutes, onJump }: { meeting: Meeting; minutes: MeetingMinutes; onJump?: (ts: string) => void }) {
+  // PHASE 8-7: links to earlier meetings (only for project meetings analysed with history)
+  const refs = new Map((minutes.historical_context?.references ?? []).map((r) => [r.ref, r]));
+  const links = new Map((minutes.continuity_analysis?.discussion_links ?? []).map((l) => [l.index, l.refs]));
+  const originOf = new Map((minutes.continuity_analysis?.carried_over_items ?? []).map((t) => [t.source_record_id, t]));
   return (
     <div className="space-y-7">
       <ReviewNotes notes={minutes.review_notes} edited={minutes.edited} />
@@ -74,7 +100,9 @@ export function MinutesView({ meeting, minutes, onJump }: { meeting: Meeting; mi
             </ol>
           </dd>
         </dl>
-        <p className="mt-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">{minutes.meeting_summary}</p>
+        <p className="mt-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+          <RefText text={minutes.meeting_summary} refs={refs} />
+        </p>
       </Section>
 
       <Section n={2} title="회의 목적">
@@ -96,9 +124,15 @@ export function MinutesView({ meeting, minutes, onJump }: { meeting: Meeting; mi
                     발언자 <MaybeUnknown value={d.speaker} /> · <TimeLink ts={d.timestamp} onJump={onJump} />
                   </span>
                 </div>
-                <p className="mt-1">
-                  <MaybeUnknown value={d.content} />
-                </p>
+                <p className="mt-1">{d.content && d.content !== UNKNOWN ? <RefText text={d.content} refs={refs} /> : <MaybeUnknown value={d.content} />}</p>
+                {links.has(i) && (
+                  <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+                    <span className="text-indigo-700 dark:text-indigo-300">이전 회의와 연결</span>
+                    {links.get(i)!.map((r) => (
+                      <SourceChip key={r.ref} s={r} />
+                    ))}
+                  </p>
+                )}
               </li>
             ))}
           </ul>
@@ -139,6 +173,18 @@ export function MinutesView({ meeting, minutes, onJump }: { meeting: Meeting; mi
                   <tr key={a.id} className="align-top">
                     <td className="py-2.5 pr-3">
                       {a.task}
+                      {a.related_action_item_id && (
+                        <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
+                          <span className="text-indigo-700 dark:text-indigo-300">이전 업무를 이어서</span>
+                          {originOf.get(a.related_action_item_id) ? (
+                            <SourceChip s={originOf.get(a.related_action_item_id)!} />
+                          ) : a.source_meeting_id ? (
+                            <Link href={`/meetings/${a.source_meeting_id}`} className="underline">
+                              원래 회의
+                            </Link>
+                          ) : null}
+                        </span>
+                      )}
                       <Evidence text={a.evidence} ts={a.timestamp} onJump={onJump} />
                     </td>
                     <td className="py-2.5 pr-3 whitespace-nowrap">
