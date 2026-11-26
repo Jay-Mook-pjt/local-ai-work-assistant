@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core import access
 from app.intelligence import engine, overview
 from app.models import Project, User
-from app.services.si import project_org, wbs
+from app.services.si import deliverable, project_org, wbs
 
 _SEV = {"HIGH": 0, "CRITICAL": 0, "MEDIUM": 1, "LOW": 2}
 
@@ -43,10 +43,17 @@ def _row(db: Session, p: Project, today: date, team: dict) -> dict:
         "next_meeting": prog["next_meeting"],
         "risk": {"overall": rk["overall"], "open": rk["open"], "top": rk["top"][:3]},
         "wbs": wbs.portfolio_summary(db, p.id, today),  # None when the project has no WBS
+        "deliverables": _deliverables(db, p.id, today),
         "issues": {"open": len(open_issues), "repeated_unresolved": sum(1 for r in rep["items"] if not r["resolved"]),
                    "top": [{"id": i["id"], "kind": i["kind"], "content": i["content"], "severity": i["severity"], "meeting_id": i["meeting_id"],
                             "meeting_date": i["meeting_date"]} for i in open_issues[:3]]},
     }
+
+
+def _deliverables(db: Session, project_id: str, today: date) -> dict:
+    g = deliverable.gaps(db, project_id, today)
+    return {"total": g["total"], "overdue": len(g["overdue"]), "missing": len(g["missing"]), "required_done": g["required_done"],
+            "required_total": g["required_total"]}
 
 
 def build(db: Session, user: User | None, *, include_archived: bool = False, today: date | None = None) -> dict:

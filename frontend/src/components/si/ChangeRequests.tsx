@@ -25,7 +25,7 @@ import { decideApproval } from "@/services/wbs";
 import type { ChangeRequest, CrStatus, CrType, Impact, ImpactKind, ObjType } from "@/types/req";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const TYPE_LABEL: Partial<Record<ObjType, string>> = { REQUIREMENT: "요구사항", WBS: "WBS", TASK: "회의 업무", DECISION: "결정사항" };
+const TYPE_LABEL: Partial<Record<ObjType, string>> = { REQUIREMENT: "요구사항", WBS: "WBS", TASK: "회의 업무", DELIVERABLE: "산출물", DECISION: "결정사항" };
 
 export function CrStatusBadge({ status, label }: { status: CrStatus; label?: string }) {
   return <Badge className={CR_STATUS_TONE[status]}>{label ?? CR_STATUS_LABEL[status]}</Badge>;

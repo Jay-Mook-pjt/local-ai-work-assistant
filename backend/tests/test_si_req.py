@@ -155,7 +155,7 @@ def test_requirement_links_and_picker(client, db, pid):
     assert d["source_ref"]["timestamp"] == "00:12:30" and [x["other"]["label"] for x in d["links"]["links"]] == ["요구 회의"]
     objs = client.get(f"/api/projects/{pid}/trace/objects", params={"type": "REQUIREMENT"}).json()
     assert [o["label"] for o in objs] == ["REQ-001 계약 조회 화면"]
-    assert client.get(f"/api/projects/{pid}/trace/objects", params={"type": "DELIVERABLE"}).status_code == 422
+    assert client.get(f"/api/projects/{pid}/trace/objects", params={"type": "TEST_CASE"}).status_code == 422
 
 
 def test_project_with_requirements_cannot_be_deleted(client, db, pid):

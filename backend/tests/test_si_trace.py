@@ -75,7 +75,7 @@ def test_validation_rules(client, db, g, case, status, msg):
         "other project": (T(t1), "RELATED_TO", T(g["TQ"])),
         "missing": (T(t1), "RELATED_TO", ("TASK", "0" * 32)),
         "already derived": (T(t1), "DERIVED_FROM", ("MEETING", g["M"][0].id)),
-        "type not available yet": (("DELIVERABLE", "1" * 32), "DISCUSSED_IN", ("MEETING", g["M"][0].id)),
+        "type not available yet": (("TEST_CASE", "1" * 32), "DISCUSSED_IN", ("MEETING", g["M"][0].id)),
     }[case]
     r = link(client, pid, *args)
     assert r.status_code == status and msg in r.json()["detail"], r.text
@@ -189,6 +189,6 @@ def test_deleting_a_meeting_retires_its_links(client, db, g):
 def test_rules_endpoint_lists_types_and_pairs(client):
     body = client.get("/api/trace/rules").json()
     avail = {t["type"] for t in body["types"] if t["available"]}
-    assert avail == {"MEETING", "TASK", "DECISION", "ISSUE", "WBS", "REQUIREMENT", "CHANGE_REQUEST"} and len(body["types"]) == 11 and len(body["relations"]) == 9
+    assert avail == {"MEETING", "TASK", "DECISION", "ISSUE", "WBS", "REQUIREMENT", "CHANGE_REQUEST", "DELIVERABLE"} and len(body["types"]) == 11 and len(body["relations"]) == 9
     assert trace.allowed("TEST_CASE", "VALIDATES", "REQUIREMENT") and not trace.allowed("REQUIREMENT", "VALIDATES", "TEST_CASE")
     assert all(trace.allowed(t, "RELATED_TO", u) for t in trace.OBJECT_TYPES for u in trace.OBJECT_TYPES)

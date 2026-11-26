@@ -51,6 +51,9 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "cr.edit": _PM_PL,
     "cr.impact": _PM_PL,  # run the impact analysis, confirm / dismiss impacts
     "cr.approve": _PM,
+    "deliv.edit": _PM_PL,  # register / edit / delete deliverables, record the submission
+    "deliv.upload": _ALL,  # add a file version
+    "deliv.approve": _PM,  # besides the deliverable's named approver
 }
 PERMISSION_LABEL = {
     "project.view": "프로젝트 조회",
@@ -71,6 +74,9 @@ PERMISSION_LABEL = {
     "cr.edit": "변경 요청 관리",
     "cr.impact": "변경 영향 분석·확정",
     "cr.approve": "변경 요청 승인·기각",
+    "deliv.edit": "산출물 등록·관리",
+    "deliv.upload": "산출물 파일 올리기",
+    "deliv.approve": "산출물 승인 (지정 승인자 외)",
 }
 
 

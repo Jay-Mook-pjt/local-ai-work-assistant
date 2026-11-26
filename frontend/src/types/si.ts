@@ -23,7 +23,10 @@ export type Permission =
   | "cr.create"
   | "cr.edit"
   | "cr.impact"
-  | "cr.approve";
+  | "cr.approve"
+  | "deliv.edit"
+  | "deliv.upload"
+  | "deliv.approve";
 
 export interface Access {
   user_id: string;
@@ -142,6 +145,7 @@ export interface PortfolioRow {
     project_slip_days: number;
     baseline_set: boolean;
   } | null;
+  deliverables: { total: number; overdue: number; missing: number; required_done: number; required_total: number };
   issues: {
     open: number;
     repeated_unresolved: number;

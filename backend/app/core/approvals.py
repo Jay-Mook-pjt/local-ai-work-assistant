@@ -36,6 +36,8 @@ class Handler:
     apply: Callable[[Session, ApprovalRequest, dict | None], None]  # (db, request, user edits) — must not commit
     fingerprint: Callable[[Session, ApprovalRequest], Any] | None = None
     permission: str | None = None  # SI-D: project permission (app.core.access) needed to decide a request of this kind
+    # SI-F: who else may decide THIS request (e.g. the deliverable's named approver) besides holders of `permission`
+    can_decide: Callable[[Session, Any, ApprovalRequest], bool] | None = None
 
 
 HANDLERS: dict[str, Handler] = {}

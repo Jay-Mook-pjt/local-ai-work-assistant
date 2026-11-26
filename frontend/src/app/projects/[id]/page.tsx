@@ -19,6 +19,7 @@ import { ProjectOrgTab } from "@/components/si/ProjectOrg";
 import { ProjectWbsTab } from "@/components/si/Wbs";
 import { ProjectRequirementsTab } from "@/components/si/Requirements";
 import { ProjectChangeRequestsTab } from "@/components/si/ChangeRequests";
+import { ProjectDeliverablesTab } from "@/components/si/Deliverables";
 import { can } from "@/lib/si";
 import { getAccess } from "@/services/si";
 import { NewReportDialog } from "@/components/report/NewReportDialog";
@@ -39,6 +40,7 @@ const TABS = [
   { id: "wbs", label: "WBS · 일정" },
   { id: "requirements", label: "요구사항" },
   { id: "changes", label: "변경 요청" },
+  { id: "deliverables", label: "산출물" },
   { id: "meetings", label: "회의 이력" },
   { id: "decisions", label: "주요 결정사항" },
   { id: "actions", label: "후속 업무" },
@@ -611,7 +613,8 @@ function ProjectDetail() {
         {tab === "wbs" && <ProjectWbsTab projectId={id} />}
         {tab === "requirements" && <ProjectRequirementsTab projectId={id} />}
         {tab === "changes" && <ProjectChangeRequestsTab projectId={id} />}
-        {!["overview", "intelligence", "org", "wbs", "requirements", "changes"].includes(tab) && (
+        {tab === "deliverables" && <ProjectDeliverablesTab projectId={id} />}
+        {!["overview", "intelligence", "org", "wbs", "requirements", "changes", "deliverables"].includes(tab) && (
           <Card>
             {tab === "meetings" && <MeetingsTab id={id} archived={p.status === "ARCHIVED"} onChanged={() => void getProject(id).then(setData)} />}
             {tab === "decisions" && <DecisionsTab id={id} />}

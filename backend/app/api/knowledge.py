@@ -56,6 +56,13 @@ def _load(db: DB, doc_id: str) -> KnowledgeDocument:
         raise _err(exc) from exc
 
 
+def _in_deliverable(db, doc_id: str) -> bool:
+    """SI-F: a file that is a deliverable version stays (its version history depends on it)."""
+    from app.services.si import deliverable  # noqa: PLC0415
+
+    return deliverable.documents_in_use(db, doc_id) > 0
+
+
 @router.post("/projects/{project_id}/documents", response_model=KnowledgeDocumentOut, status_code=status.HTTP_201_CREATED)
 def upload_document(
     project_id: Id, db: DB, request: Request, file: UploadFile = File(...),
@@ -122,6 +129,8 @@ def document_detail(doc_id: Id, db: DB) -> KnowledgeDocumentDetail:
 @router.patch("/knowledge-documents/{doc_id}", response_model=KnowledgeDocumentOut)
 def update_document(doc_id: Id, body: KnowledgeDocumentUpdate, db: DB, request: Request) -> KnowledgeDocumentOut:
     doc = _load(db, doc_id)
+    if "project_id" in body.model_fields_set and body.project_id != doc.project_id and _in_deliverable(db, doc.id):
+        raise HTTPException(409, "산출물 버전으로 쓰이는 문서는 다른 프로젝트로 옮길 수 없습니다.")
     before = {"title": doc.title, "project_id": doc.project_id, "meeting_id": doc.meeting_id}
     try:
         kindex.update_document(db, doc, title=body.title, project_id=body.project_id, meeting_id=body.meeting_id, fields=body.model_fields_set)
@@ -159,6 +168,8 @@ def download_document(doc_id: Id, db: DB) -> FileResponse:
 @router.delete("/knowledge-documents/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_document(doc_id: Id, db: DB, request: Request) -> Response:
     doc = _load(db, doc_id)
+    if _in_deliverable(db, doc.id):
+        raise HTTPException(409, "산출물 버전으로 쓰이는 문서는 지울 수 없습니다. 산출물 화면에서 확인하세요.")
     detail = {"title": doc.title, "filename": doc.original_filename, "sha256": doc.sha256}
     project_id = doc.project_id
     kindex.remove(db, doc)

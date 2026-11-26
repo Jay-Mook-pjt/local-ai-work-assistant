@@ -88,7 +88,7 @@ def test_member_role_can_view_but_not_manage(client, db, proj):
     assert c.delete(f"/api/projects/{proj['id']}", params={"confirm_code": "ACL"}).status_code == 403
     assert db.get(Project, proj["id"]).name == "권한 프로젝트"
     acc = c.get("/api/me/access", params={"project_id": proj["id"]}).json()
-    assert acc["system_role"] == "MEMBER" and acc["project_role"] == "MEMBER" and acc["permissions"] == ["project.view", "link.create", "wbs.progress", "cr.create"]
+    assert acc["system_role"] == "MEMBER" and acc["project_role"] == "MEMBER" and acc["permissions"] == ["project.view", "link.create", "wbs.progress", "cr.create", "deliv.upload"]
 
 
 def test_project_pm_without_system_admin_can_manage(client, db, proj):

@@ -99,6 +99,15 @@ function ProjectCard({ r }: { r: PortfolioRow }) {
           {!r.wbs.baseline_set && <span className="muted"> · 기준 일정 미확정</span>}
         </p>
       )}
+      {(r.deliverables.total > 0 || r.deliverables.missing > 0) && (
+        <p className="text-xs">
+          <Link href={`/projects/${r.id}?tab=deliverables`} className="hover:text-indigo-600">
+            필수 산출물 <b className="tabular-nums">{r.deliverables.required_done}</b>/{r.deliverables.required_total} 승인·제출
+          </Link>
+          {r.deliverables.overdue > 0 && <span className="text-red-700 dark:text-red-400"> · 제출 지연 {r.deliverables.overdue}</span>}
+          {r.deliverables.missing > 0 && <span className="text-red-700 dark:text-red-400"> · 누락 {r.deliverables.missing}</span>}
+        </p>
+      )}
       <div className="grid grid-cols-3 gap-2 text-center text-xs">
         <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
           <p className="muted">미완료 업무</p>

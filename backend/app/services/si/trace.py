@@ -18,7 +18,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    ActionItem, ChangeRequest, Meeting, MeetingRelation, ProjectDecision, ProjectIssue, Requirement, TaskMention, TraceabilityLink, WbsDependency, WbsItem, utcnow,
+    ActionItem, ChangeRequest, Deliverable, Meeting, MeetingRelation, ProjectDecision, ProjectIssue, Requirement, TaskMention, TraceabilityLink, WbsDependency, WbsItem, utcnow,
 )
 from app.services.si import SIError
 
@@ -107,9 +107,15 @@ def _change_request(db: Session, oid: str) -> Obj | None:
     return Obj("CHANGE_REQUEST", c.id, c.project_id, _clip(f"{c.cr_code} {c.title}")) if c is not None and c.deleted_at is None else None
 
 
-# Types whose tables do not exist yet (DELIVERABLE, TEST_CASE, …) are registered by their phase.
+def _deliverable(db: Session, oid: str) -> Obj | None:
+    d = db.get(Deliverable, oid)
+    return Obj("DELIVERABLE", d.id, d.project_id, _clip(d.title), d.due_date.isoformat() if d.due_date else None) if d is not None and d.deleted_at is None else None
+
+
+# Types whose tables do not exist yet (TEST_CASE, …) are registered by their phase.
 RESOLVERS: dict[str, Callable[[Session, str], Obj | None]] = {"MEETING": _meeting, "TASK": _task, "DECISION": _decision, "ISSUE": _issue, "WBS": _wbs,
-                                                              "REQUIREMENT": _requirement, "CHANGE_REQUEST": _change_request}
+                                                              "REQUIREMENT": _requirement, "CHANGE_REQUEST": _change_request,
+                                                              "DELIVERABLE": _deliverable}
 # Kept in the WBS itself (action_items.wbs_item_id, wbs_dependencies): shown as derived links, never stored twice.
 MANAGED_ELSEWHERE = {("TASK", "IMPLEMENTS", "WBS"): "회의 업무와 WBS 작업의 연결은 WBS 화면에서 관리합니다.",
                      ("WBS", "DEPENDS_ON", "WBS"): "WBS 작업 사이의 선후행은 WBS 화면에서 관리합니다."}
@@ -443,6 +449,9 @@ def objects(db: Session, project_id: str, type_: str, q: str | None = None, limi
     elif type_ == "CHANGE_REQUEST":
         rows = [_change_request(db, i) for i in db.scalars(select(ChangeRequest.id).where(ChangeRequest.project_id == project_id, ChangeRequest.deleted_at.is_(None))
                                                           .order_by(ChangeRequest.cr_no))]
+    elif type_ == "DELIVERABLE":
+        rows = [_deliverable(db, i) for i in db.scalars(select(Deliverable.id).where(Deliverable.project_id == project_id, Deliverable.deleted_at.is_(None))
+                                                       .order_by(Deliverable.created_at))]
     else:
         raise SIError(f"아직 연결할 수 없는 유형입니다: {TYPE_LABEL.get(type_, type_)}", 422)
     out = [_obj_out(o) for o in rows if o is not None]

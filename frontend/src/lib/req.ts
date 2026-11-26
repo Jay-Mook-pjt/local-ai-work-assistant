@@ -31,7 +31,7 @@ export const CR_TYPES: CrType[] = ["SCOPE_ADD", "SCOPE_CHANGE", "SCOPE_REMOVE", 
 export const CR_TYPE_LABEL: Record<CrType, string> = { SCOPE_ADD: "범위 추가", SCOPE_CHANGE: "범위 변경", SCOPE_REMOVE: "범위 축소", SCHEDULE: "일정 변경", TECHNICAL: "기술 변경", OTHER: "기타" };
 export const IMPACT_KINDS: ImpactKind[] = ["MODIFY", "ADD", "REMOVE", "RETEST", "RESCHEDULE", "REVIEW"];
 export const IMPACT_LABEL: Record<ImpactKind, string> = { MODIFY: "수정", ADD: "추가", REMOVE: "삭제", RETEST: "재테스트", RESCHEDULE: "일정 조정", REVIEW: "검토 필요" };
-export const IMPACT_TARGETS: ObjType[] = ["REQUIREMENT", "WBS", "TASK", "DECISION"];
+export const IMPACT_TARGETS: ObjType[] = ["REQUIREMENT", "WBS", "TASK", "DELIVERABLE", "DECISION"];
 export const ORIGIN_LABEL: Record<string, string> = { USER: "사용자 지정", RULE: "추적성 규칙", AI: "AI 제안", SYSTEM: "기존 기록" };
 
 /** Relations a `source` object may start, and for each the target types — from the server's rule table (available types only). */

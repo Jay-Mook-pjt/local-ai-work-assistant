@@ -8,7 +8,7 @@ are nullable and live on those models in app.models.
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import JSON, Date, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.session import Base
@@ -257,4 +257,65 @@ class ChangeImpact(Base):
     status: Mapped[str] = mapped_column(String(20), default="PROPOSED")  # PROPOSED | CONFIRMED | DISMISSED | SUPERSEDED
     confirmed_by: Mapped[str | None] = mapped_column(String(50), nullable=True)
     confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class DeliverableType(Base):
+    """SI-F: kind of deliverable (요구사항 정의서 …). project_id NULL = common type (seeded by migration 0005)."""
+
+    __tablename__ = "deliverable_types"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True)
+    code: Mapped[str] = mapped_column(String(40))
+    name: Mapped[str] = mapped_column(String(100))
+    default_phase: Mapped[str | None] = mapped_column(String(100), nullable=True)  # phase NAME it usually belongs to (착수, 분석 …)
+    required_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    seq: Mapped[int] = mapped_column(Integer, default=0)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class Deliverable(Base):
+    """A deliverable to write, review, approve and submit. Its files are knowledge documents (versions)."""
+
+    __tablename__ = "deliverables"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"), index=True)
+    type_id: Mapped[str] = mapped_column(ForeignKey("deliverable_types.id", ondelete="RESTRICT"), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    phase_id: Mapped[str | None] = mapped_column(ForeignKey("project_phases.id", ondelete="SET NULL"), nullable=True)
+    author_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    author_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    reviewer_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewer_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    approver_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    approver_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="PLANNED", index=True)  # PLANNED | WRITING | REVIEW | APPROVED | SUBMITTED | REJECTED
+    required: Mapped[bool] = mapped_column(Boolean, default=False)
+    current_version: Mapped[int] = mapped_column(Integer, default=0)  # 0 = no file yet
+    submitted_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    submitted_to: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    approval_request_id: Mapped[str | None] = mapped_column(ForeignKey("approval_requests.id", ondelete="SET NULL"), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(50), default="system")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class DeliverableVersion(Base):
+    """One file version of a deliverable (the file itself is a knowledge document: stored, indexed, searchable)."""
+
+    __tablename__ = "deliverable_versions"
+    __table_args__ = (UniqueConstraint("deliverable_id", "version", name="uq_deliverable_version"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    deliverable_id: Mapped[str] = mapped_column(ForeignKey("deliverables.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    knowledge_document_id: Mapped[str] = mapped_column(ForeignKey("knowledge_documents.id", ondelete="RESTRICT"), index=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(50), default="system")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

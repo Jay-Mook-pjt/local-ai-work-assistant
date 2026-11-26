@@ -895,5 +895,6 @@ class IntelCache(Base):
 
 
 from app.models.si import (  # noqa: E402, F401  (SI-C/D/E)
-    ChangeImpact, ChangeRequest, EntityHistory, Organization, ProjectMember, ProjectPhase, Requirement, RequirementVersion, TraceabilityLink, WbsDependency, WbsItem,
+    ChangeImpact, ChangeRequest, Deliverable, DeliverableType, DeliverableVersion, EntityHistory, Organization, ProjectMember, ProjectPhase, Requirement,
+    RequirementVersion, TraceabilityLink, WbsDependency, WbsItem,
 )

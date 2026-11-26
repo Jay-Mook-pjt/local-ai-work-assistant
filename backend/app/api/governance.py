@@ -71,7 +71,10 @@ def _decide(db, request: Request, req_id: str, approve: bool, body: DecisionIn) 
     req = db.get(ApprovalRequest, req_id)
     if req is not None and req.project_id:  # SI-D: only a user with the kind's permission in that project decides
         h = approvals.HANDLERS.get(req.kind)
-        access.require(db, request, (h.permission if h and h.permission else "project.view"), req.project_id)
+        named = h is not None and h.can_decide is not None and access.can(db, current_user(request), "project.view", req.project_id) \
+            and h.can_decide(db, current_user(request), req)
+        if not named:
+            access.require(db, request, (h.permission if h and h.permission else "project.view"), req.project_id)
     try:
         r = approvals.decide(db, req_id, approve=approve, user=actor(request), note=body.note, edits=body.edits, ip=client_ip(request))
     except approvals.ApprovalError as exc:
