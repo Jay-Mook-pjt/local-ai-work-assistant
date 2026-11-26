@@ -14,6 +14,7 @@ const GROUPS: { title?: string; items: NavItem[] }[] = [
   {
     items: [
       { href: "/", label: "대시보드", icon: "dashboard", match: (p) => p === "/" },
+      { href: "/portfolio", label: "프로젝트 포트폴리오", icon: "report", match: (p) => p.startsWith("/portfolio") },
       { href: "/assistant", label: "AI 어시스턴트", icon: "chat", match: (p) => p.startsWith("/assistant") },
     ],
   },

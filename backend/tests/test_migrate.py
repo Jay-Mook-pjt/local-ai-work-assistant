@@ -9,6 +9,9 @@ from sqlalchemy import create_engine, text
 from app.db import migrate
 
 FORBIDDEN = re.compile(r"\b(DROP|DELETE|TRUNCATE|ALTER\s+TABLE\s+\w+\s+(?:DROP|RENAME))\b|\bUPDATE\s+\w+\s+SET\b", re.I)
+# The one UPDATE form allowed: filling a column only where it is still empty (never overwrites a value),
+# e.g. SI-C 0004 `UPDATE users SET role = 'ADMIN' WHERE role IS NULL` for a column added by the same release.
+FILL_NULL = re.compile(r"\bUPDATE\s+\w+\s+SET\s+(\w+)\s*=\s*'[A-Z_]+'\s+WHERE\s+\1\s+IS\s+NULL\s*\"", re.I)
 
 
 def test_migration_files_are_additive_only():
@@ -16,7 +19,17 @@ def test_migration_files_are_additive_only():
     assert [f.name[:4] for f in files] == [f"{i:04d}" for i in range(1, len(files) + 1)]  # no gaps
     for f in files:
         code = "\n".join(line for line in f.read_text(encoding="utf-8").splitlines() if not line.strip().startswith("#"))
-        assert not FORBIDDEN.search(code), f"{f.name} must not drop/delete/update existing data"
+        assert not FORBIDDEN.search(FILL_NULL.sub("", code)), f"{f.name} must not drop/delete/update existing data"
+
+
+def test_fill_null_exception_is_narrow():
+    ok = "conn.exec_driver_sql(\"UPDATE users SET role = 'ADMIN' WHERE role IS NULL\")"
+    assert not FORBIDDEN.search(FILL_NULL.sub("", ok))
+    for bad in ("conn.exec_driver_sql(\"UPDATE users SET role = 'ADMIN'\")",  # every row
+                "conn.exec_driver_sql(\"UPDATE users SET role = 'ADMIN' WHERE name IS NULL\")",  # another column's NULL
+                "conn.exec_driver_sql(\"UPDATE users SET role = 'ADMIN' WHERE role IS NULL OR 1=1\")",  # widened condition
+                "conn.exec_driver_sql(\"UPDATE users SET role = 'ADMIN' WHERE role IS NULL; DELETE FROM users\")"):
+        assert FORBIDDEN.search(FILL_NULL.sub("", bad)), bad
 
 
 def test_current_database_is_at_the_latest_version():

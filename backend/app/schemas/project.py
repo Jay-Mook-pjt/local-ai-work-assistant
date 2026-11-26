@@ -26,6 +26,12 @@ class ProjectIn(BaseModel):
     keywords: list[str] = Field(default_factory=list, max_length=30)
     goal: str = Field(default="", max_length=2000)
     memo: str = Field(default="", max_length=20000)
+    scope: str | None = Field(default=None, max_length=20000)  # SI-C: scope of work (kept when not sent)
+
+    @field_validator("scope")
+    @classmethod
+    def _scope(cls, v: str | None) -> str | None:
+        return (v or "").strip() or None
 
     @field_validator("name", "description", "customer_name", "manager", "goal", "memo")
     @classmethod
@@ -81,6 +87,9 @@ class ProjectOut(BaseModel):
     keywords: list[str]
     goal: str | None = ""
     memo: str | None = ""
+    scope: str | None = None
+    closed_at: datetime | None = None
+    closing_note: str | None = None
     created_at: datetime
     updated_at: datetime
     # Aggregates (scoped to this project's meetings only)

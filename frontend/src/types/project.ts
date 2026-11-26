@@ -23,6 +23,8 @@ export interface ProjectInput {
   goal: string;
   /** the user's own notes (not AI output) */
   memo: string;
+  /** SI-C: scope of work (omitted by older forms → kept on the server) */
+  scope?: string | null;
 }
 
 export interface Project extends ProjectInput {
@@ -32,6 +34,8 @@ export interface Project extends ProjectInput {
   meeting_count: number;
   open_action_count: number;
   last_meeting_date: string | null;
+  closed_at?: string | null;
+  closing_note?: string | null;
 }
 
 export interface ProjectFilters {

@@ -5,11 +5,12 @@ import app.offline  # noqa: F401, I001 - must precede any model-library import
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import analysis, audio, auth as auth_api, briefings, chat, decision_threads, findings as findings_api, documents, emails, glossary, governance, health, intelligence, jobs, knowledge, mail as mail_api, meetings, projects, reports, risks, workflows, settings as settings_api, tasks
+from app.api import analysis, audio, auth as auth_api, briefings, chat, decision_threads, findings as findings_api, documents, emails, glossary, governance, health, intelligence, jobs, knowledge, mail as mail_api, meetings, projects, reports, risks, workflows, settings as settings_api, si_projects, tasks
 from app.config import get_settings
+from app.core import access
 from app.core.security import AuthMiddleware
 from app.db.session import init_db
 from app.logging_config import setup_logging
@@ -35,7 +36,8 @@ async def lifespan(_: FastAPI):
     log.info("Backend stopped")
 
 
-app = FastAPI(title="Personal AI Work Assistant", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Personal AI Work Assistant", version="0.1.0", lifespan=lifespan,
+              dependencies=[Depends(access.project_path_guard)])  # SI-C: project.view on every /{project_id} route
 app.add_middleware(AuthMiddleware)  # PHASE C: session required for /api (added first → runs after CORS)
 app.add_middleware(
     CORSMiddleware,
@@ -44,5 +46,5 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-for r in (health.router, meetings.router, audio.router, analysis.router, jobs.router, settings_api.router, documents.router, emails.router, glossary.router, projects.router, auth_api.router, governance.router, tasks.router, knowledge.router, chat.router, reports.router, mail_api.router, workflows.router, briefings.router, findings_api.router, decision_threads.router, risks.router, intelligence.router):
+for r in (health.router, meetings.router, audio.router, analysis.router, jobs.router, settings_api.router, documents.router, emails.router, glossary.router, projects.router, auth_api.router, governance.router, tasks.router, knowledge.router, chat.router, reports.router, mail_api.router, workflows.router, briefings.router, findings_api.router, decision_threads.router, risks.router, intelligence.router, si_projects.router):
     app.include_router(r)

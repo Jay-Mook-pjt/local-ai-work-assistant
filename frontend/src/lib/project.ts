@@ -34,6 +34,7 @@ export const EMPTY_PROJECT: ProjectInput = {
   keywords: [],
   goal: "",
   memo: "",
+  scope: "",
 };
 
 export const toInput = (p: Project): ProjectInput => ({
@@ -48,6 +49,7 @@ export const toInput = (p: Project): ProjectInput => ({
   keywords: p.keywords,
   goal: p.goal ?? "",
   memo: p.memo ?? "",
+  scope: p.scope ?? "",
 });
 
 const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,49}$/;

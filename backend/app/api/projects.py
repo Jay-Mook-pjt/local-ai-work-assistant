@@ -5,7 +5,8 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Path, Query, Request, status
 
 from app.api.deps import DB
-from app.core.security import audit_request
+from app.core import access
+from app.core.security import audit_request, current_user
 from app.schemas.meeting import MeetingOut
 from app.schemas.project import (
     HistoryContextOut,
@@ -34,19 +35,28 @@ def _err(exc: project_service.ProjectError) -> HTTPException:
 @router.get("", response_model=list[ProjectOut])
 def list_projects(
     db: DB,
+    request: Request,
     q: Annotated[str | None, Query(max_length=200)] = None,
     status_: Annotated[ProjectStatus | None, Query(alias="status")] = None,
     include_archived: bool = False,
 ) -> list[ProjectOut]:
-    return project_service.list_projects(db, q=q, status=status_, include_archived=include_archived)
+    return project_service.list_projects(db, q=q, status=status_, include_archived=include_archived,
+                                         visible=access.visible_project_ids(db, current_user(request)))
 
 
 @router.post("", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
-def create_project(body: ProjectIn, db: DB) -> ProjectOut:
+def create_project(body: ProjectIn, db: DB, request: Request) -> ProjectOut:
+    user = current_user(request)
+    if not access.can_create_project(user):
+        raise HTTPException(403, "프로젝트를 만들 권한이 없습니다 (관리자·PM만 가능).")
     try:
-        return project_service.to_out(db, project_service.create(db, body))
+        p = project_service.create(db, body)
     except project_service.ProjectError as exc:
         raise _err(exc) from exc
+    from app.services.si import project_org  # noqa: PLC0415
+
+    project_org.add_creator(db, p.id, user)  # SI-C: the creator is the project's PM
+    return project_service.to_out(db, p)
 
 
 @router.get("/{project_id}", response_model=ProjectOut)
@@ -60,6 +70,7 @@ def get_project(project_id: ProjectId, db: DB) -> ProjectOut:
 @router.put("/{project_id}", response_model=ProjectOut)
 def update_project(project_id: ProjectId, body: ProjectIn, db: DB, request: Request) -> ProjectOut:
     """Full update. Archiving = status ARCHIVED (keeps everything, hidden from the default list)."""
+    access.require(db, request, "project.edit", project_id)
     try:
         p = project_service.update_project(db, project_id, body)
         audit_request(db, request, "PROJECT_UPDATE", target_type="project", target_id=project_id, project_id=project_id, detail={"status": p.status, "name": p.name})
@@ -69,7 +80,8 @@ def update_project(project_id: ProjectId, body: ProjectIn, db: DB, request: Requ
 
 
 @router.get("/{project_id}/delete-preview", response_model=ProjectDeletePreview)
-def delete_preview(project_id: ProjectId, db: DB) -> ProjectDeletePreview:
+def delete_preview(project_id: ProjectId, db: DB, request: Request) -> ProjectDeletePreview:
+    access.require(db, request, "project.delete", project_id)
     try:
         return project_service.delete_preview(db, project_id)
     except project_service.ProjectError as exc:
@@ -79,6 +91,7 @@ def delete_preview(project_id: ProjectId, db: DB) -> ProjectDeletePreview:
 @router.delete("/{project_id}", response_model=ProjectDeleteResult)
 def delete_project(project_id: ProjectId, db: DB, request: Request, confirm_code: Annotated[str | None, Query(max_length=50)] = None) -> ProjectDeleteResult:
     """Requires ?confirm_code=<project_code>. Meetings and minutes are kept and only unlinked."""
+    access.require(db, request, "project.delete", project_id)
     try:
         n = project_service.delete(db, project_id, confirm_code)
     except project_service.ProjectError as exc:

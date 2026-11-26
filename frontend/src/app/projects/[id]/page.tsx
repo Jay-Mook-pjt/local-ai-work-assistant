@@ -15,6 +15,9 @@ import { BriefingStatusBadge, NewBriefingDialog } from "@/components/briefing/Br
 import { ProjectFindings } from "@/components/intel/Findings";
 import { ProjectRisks } from "@/components/intel/Risks";
 import { ProjectIntelligenceTab } from "@/components/intel/ProjectIntelligence";
+import { ProjectOrgTab } from "@/components/si/ProjectOrg";
+import { can } from "@/lib/si";
+import { getAccess } from "@/services/si";
 import { NewReportDialog } from "@/components/report/NewReportDialog";
 import { ReportList } from "@/components/report/ReportList";
 import { listReports } from "@/services/reports";
@@ -29,6 +32,7 @@ import type { Project, SourceMeeting, TaskStatus } from "@/types/project";
 const TABS = [
   { id: "overview", label: "개요" },
   { id: "intelligence", label: "인텔리전스" },
+  { id: "org", label: "조직 · 단계" },
   { id: "meetings", label: "회의 이력" },
   { id: "decisions", label: "주요 결정사항" },
   { id: "actions", label: "후속 업무" },
@@ -89,6 +93,7 @@ function Overview({ p }: { p: Project }) {
     ["담당자", p.manager || "-"],
     ["기간", `${p.start_date ? formatDate(p.start_date) : "-"} ~ ${p.end_date ? formatDate(p.end_date) : "-"}`],
     ["키워드", p.keywords.length ? p.keywords.join(", ") : "-"],
+    ...(p.closed_at ? ([["종료", `${formatDate(p.closed_at)}${p.closing_note ? ` · ${p.closing_note}` : ""}`]] as [string, ReactNode][]) : []),
   ];
   return (
     <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
@@ -98,6 +103,12 @@ function Overview({ p }: { p: Project }) {
           <div className="mb-4 rounded-lg bg-indigo-50 p-3 text-sm dark:bg-indigo-500/10">
             <p className="mb-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300">목표</p>
             <p className="whitespace-pre-wrap">{p.goal}</p>
+          </div>
+        )}
+        {p.scope && (
+          <div className="mb-4 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800/60">
+            <p className="mb-0.5 text-xs font-semibold">수행 범위</p>
+            <p className="whitespace-pre-wrap">{p.scope}</p>
           </div>
         )}
         <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[9rem_1fr]">
@@ -546,6 +557,8 @@ function ProjectDetail() {
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
   const { data: p, error, loading, setData } = useAsync(() => getProject(id), [id]);
+  const access = useAsync(() => getAccess(id), [id]); // SI-C: hide what the project role does not allow
+  const perms = access.data?.permissions;
 
   if (error instanceof NotFoundError)
     return <EmptyState icon="alert" title="프로젝트를 찾을 수 없습니다." description="삭제되었거나 잘못된 주소입니다." action={<LinkButton href="/projects" variant="secondary">목록으로</LinkButton>} />;
@@ -572,21 +585,24 @@ function ProjectDetail() {
           </span>
         }
         actions={
-          <>
-            <Button variant="secondary" icon="edit" onClick={() => setEditing(true)}>
-              수정
-            </Button>
-            <Button variant="secondary" icon="trash" onClick={() => setRemoving(true)}>
-              보관 · 삭제
-            </Button>
-          </>
+          can(perms, "project.edit") ? (
+            <>
+              <Button variant="secondary" icon="edit" onClick={() => setEditing(true)}>
+                수정
+              </Button>
+              <Button variant="secondary" icon="trash" onClick={() => setRemoving(true)}>
+                보관 · 삭제
+              </Button>
+            </>
+          ) : undefined
         }
       />
       <Tabs tabs={TABS.map((t) => ({ ...t, count: t.id === "meetings" ? p.meeting_count : t.id === "actions" ? p.open_action_count : undefined }))} value={tab} onChange={change} />
       <div className="mt-5">
         {tab === "overview" && <Overview p={p} />}
         {tab === "intelligence" && <ProjectIntelligenceTab projectId={id} />}
-        {tab !== "overview" && tab !== "intelligence" && (
+        {tab === "org" && <ProjectOrgTab p={p} onChanged={() => void getProject(id).then(setData)} />}
+        {tab !== "overview" && tab !== "intelligence" && tab !== "org" && (
           <Card>
             {tab === "meetings" && <MeetingsTab id={id} archived={p.status === "ARCHIVED"} onChanged={() => void getProject(id).then(setData)} />}
             {tab === "decisions" && <DecisionsTab id={id} />}

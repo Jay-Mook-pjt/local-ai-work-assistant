@@ -1,0 +1,78 @@
+"""Project portfolio (SI-C): one row per project the user may see, built from the same per-project
+calculations as the intelligence tab (app.intelligence.overview / risk), so the numbers match it.
+Read-only apart from the risk refresh the intelligence tab also does."""
+
+from __future__ import annotations
+
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core import access
+from app.intelligence import engine, overview
+from app.models import Project, User
+from app.services.si import project_org
+
+_SEV = {"HIGH": 0, "CRITICAL": 0, "MEDIUM": 1, "LOW": 2}
+
+
+def _row(db: Session, p: Project, today: date, team: dict) -> dict:
+    snap, _ = engine.snapshot(db, p.id, today=today)
+    prog = overview._progress(snap, today)  # noqa: SLF001 - same package family, shared on purpose
+    tasks = overview._tasks(snap)  # noqa: SLF001
+    rep = overview._repeated_issues(snap)  # noqa: SLF001
+    rk = overview._risk(db, p.id, today)  # noqa: SLF001 - identical to the intelligence tab (order included)
+    open_issues = [i for i in snap["issues"] if i["status"] != "RESOLVED"]
+    open_issues.sort(key=lambda i: (_SEV.get((i["severity"] or "").upper(), 3), i["meeting_date"] or ""))
+    phases = project_org.phases(db, p.id)
+    cur = project_org.current_phase(phases)
+    period = prog["period"]
+    rate, elapsed = prog["completion_rate"], period["elapsed_rate"] if period else None
+    return {
+        "id": p.id, "project_code": p.project_code, "name": p.name, "customer_name": p.customer_name, "status": p.status,
+        "start_date": p.start_date.isoformat() if p.start_date else None, "end_date": p.end_date.isoformat() if p.end_date else None,
+        "closed_at": p.closed_at.isoformat() if p.closed_at else None,
+        "pm": team["PM"], "pl": team["PL"], "member_count": team["count"], "manager_text": p.manager or "",
+        "phase": {"current": cur.name if cur else None, "total": len(phases), "done": sum(1 for x in phases if x.status == "DONE")},
+        "period": period, "completion_rate": rate, "counted_tasks": prog["counted_tasks"], "completed_tasks": prog["completed"],
+        # completion behind elapsed time by 20 points or more (only when both are known)
+        "behind_schedule": rate is not None and elapsed is not None and elapsed - rate >= 0.2,
+        "tasks": {k: tasks[k] for k in ("total", "open", "overdue", "unassigned_open")},
+        "meetings_held": prog["meetings_held"], "latest_meeting": prog["latest_meeting"], "days_since_latest": prog["days_since_latest"],
+        "next_meeting": prog["next_meeting"],
+        "risk": {"overall": rk["overall"], "open": rk["open"], "top": rk["top"][:3]},
+        "issues": {"open": len(open_issues), "repeated_unresolved": sum(1 for r in rep["items"] if not r["resolved"]),
+                   "top": [{"id": i["id"], "kind": i["kind"], "content": i["content"], "severity": i["severity"], "meeting_id": i["meeting_id"],
+                            "meeting_date": i["meeting_date"]} for i in open_issues[:3]]},
+    }
+
+
+def build(db: Session, user: User | None, *, include_archived: bool = False, today: date | None = None) -> dict:
+    today = today or date.today()
+    q = select(Project).order_by(Project.project_code)
+    if not include_archived:
+        q = q.where(Project.status != "ARCHIVED")
+    vis = access.visible_project_ids(db, user)
+    projects = [p for p in db.scalars(q) if vis is None or p.id in vis]
+    teams = project_org.leaders(db, [p.id for p in projects])
+    rows = [_row(db, p, today, teams[p.id]) for p in projects]
+    order = {"HIGH": 0, "MEDIUM": 1, "LOW": 2, "UNDETERMINED": 3, "NONE": 4}
+    rows.sort(key=lambda r: (r["status"] in ("COMPLETED", "ARCHIVED"), order.get(r["risk"]["overall"]["level"], 5), -r["tasks"]["overdue"], r["project_code"]))
+    active = [r for r in rows if r["status"] not in ("COMPLETED", "ARCHIVED")]
+    rated = [r["completion_rate"] for r in active if r["completion_rate"] is not None]
+    return {
+        "today": today.isoformat(),
+        "summary": {
+            "projects": len(rows), "active": len(active), "completed": sum(1 for r in rows if r["status"] == "COMPLETED"),
+            "by_status": {s: sum(1 for r in rows if r["status"] == s) for s in ("PLANNED", "IN_PROGRESS", "ON_HOLD", "COMPLETED", "ARCHIVED")},
+            "risk_high": sum(1 for r in active if r["risk"]["overall"]["level"] == "HIGH"),
+            "risk_medium": sum(1 for r in active if r["risk"]["overall"]["level"] == "MEDIUM"),
+            "behind_schedule": sum(1 for r in active if r["behind_schedule"]),
+            "overdue_tasks": sum(r["tasks"]["overdue"] for r in active), "open_tasks": sum(r["tasks"]["open"] for r in active),
+            "open_issues": sum(r["issues"]["open"] for r in active),
+            # simple mean over the active projects that have tasks (not weighted by size) — labelled as such on screen
+            "avg_completion_rate": round(sum(rated) / len(rated), 3) if rated else None, "rated_projects": len(rated),
+        },
+        "projects": rows,
+    }

@@ -279,6 +279,10 @@ class Project(Base):
     # PHASE D (nullable so existing rows migrate in place)
     goal: Mapped[str | None] = mapped_column(Text, nullable=True)
     memo: Mapped[str | None] = mapped_column(Text, nullable=True)  # the user's own notes (not AI output)
+    # SI-C: scope of work and project closing
+    scope: Mapped[str | None] = mapped_column(Text, nullable=True)
+    closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    closing_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
@@ -535,6 +539,11 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # SI-C: system role (ADMIN | PM | PL | MEMBER; NULL = MEMBER). Rights inside a project come from project_members.
+    role: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    display_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    email: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    organization_id: Mapped[str | None] = mapped_column(ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True)
 
 
 class UserSession(Base):
@@ -881,3 +890,6 @@ class IntelCache(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
     hits: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+from app.models.si import EntityHistory, Organization, ProjectMember, ProjectPhase, TraceabilityLink  # noqa: E402, F401  (SI-C)

@@ -85,11 +85,16 @@ def has_users(db: Session) -> bool:
     return (db.scalar(select(func.count()).select_from(User)) or 0) > 0
 
 
-def create_user(db: Session, username: str, password: str) -> User:
+def create_user(db: Session, username: str, password: str, role: str | None = None) -> User:
+    """The first account is the administrator (it set the system up); later ones default to MEMBER (SI-C)."""
     username, password = validate_new(username, password)
     if db.scalar(select(User.id).where(func.lower(User.username) == username.lower())):
         raise AuthError("이미 있는 사용자 이름입니다.", 409)
-    u = User(username=username, password_hash=hash_password(password))
+    if role is None:
+        role = "MEMBER" if has_users(db) else "ADMIN"
+    if role not in ("ADMIN", "PM", "PL", "MEMBER"):
+        raise AuthError(f"알 수 없는 역할입니다: {role}", 422)
+    u = User(username=username, password_hash=hash_password(password), role=role)
     db.add(u)
     db.commit()
     return u

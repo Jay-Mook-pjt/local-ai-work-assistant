@@ -115,6 +115,9 @@ def delete_meeting(db: Session, meeting_id: str) -> None:
     m = get_meeting(db, meeting_id)
     if db.scalar(select(Job.id).where(Job.meeting_id == m.id, Job.status.in_([s for s in ACTIVE_JOB_STATUSES if s != "PENDING"]))):
         raise ValueError("처리 중인 회의는 삭제할 수 없습니다. 처리가 끝난 뒤 다시 시도하세요.")
+    from app.services.si import trace  # noqa: PLC0415
+
+    trace.retire_for_meeting(db, m.id, by="meeting-delete")  # SI-C: stored links to it and to its records (same commit)
     db.delete(m)
     db.commit()
     storage.delete_meeting_files(meeting_id)

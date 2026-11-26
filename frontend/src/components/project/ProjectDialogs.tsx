@@ -120,6 +120,9 @@ function ProjectForm({ project, onClose, onSaved }: FormProps) {
           <Field label="프로젝트 목표" htmlFor="p-goal">
             <textarea id="p-goal" className="field min-h-16" value={v.goal} maxLength={2000} onChange={(e) => set("goal", e.target.value)} placeholder="예: 12월 둘째 주까지 전 상품 테스트 자동화" />
           </Field>
+          <Field label="수행 범위" htmlFor="p-scope" hint="계약·제안 기준의 수행 범위 (예: 대출 심사 화면 20본, 배치 5종)">
+            <textarea id="p-scope" className="field min-h-16" value={v.scope ?? ""} maxLength={20000} onChange={(e) => set("scope", e.target.value)} />
+          </Field>
         </div>
         <Field label="고객사 · 관련 조직" htmlFor="p-cust">
           <input id="p-cust" className="field" value={v.customer_name} maxLength={200} onChange={(e) => set("customer_name", e.target.value)} />

@@ -84,8 +84,12 @@ def to_out(db: Session, p: Project) -> ProjectOut:
     return ProjectOut.model_validate(p).model_copy(update={"meeting_count": n, "open_action_count": open_n, "last_meeting_date": last})
 
 
-def list_projects(db: Session, q: str | None = None, status: str | None = None, include_archived: bool = False) -> list[ProjectOut]:
+def list_projects(db: Session, q: str | None = None, status: str | None = None, include_archived: bool = False,
+                  visible: set[str] | None = None) -> list[ProjectOut]:
+    """`visible`: ids the user may see (SI-C project membership); None = all (ADMIN)."""
     stmt = select(Project)
+    if visible is not None:
+        stmt = stmt.where(Project.id.in_(visible))
     if status:
         stmt = stmt.where(Project.status == status)
     elif not include_archived:
@@ -112,6 +116,9 @@ def list_projects(db: Session, q: str | None = None, status: str | None = None, 
     return sorted(out, key=lambda o: o.last_meeting_date or date.min, reverse=True)
 
 
+OPTIONAL_UPDATE_FIELDS = ("scope",)
+
+
 def create(db: Session, data: ProjectIn) -> Project:
     if _code_taken(db, data.project_code):
         raise ProjectError(f"이미 사용 중인 프로젝트 코드입니다: {data.project_code}", 409)
@@ -128,6 +135,8 @@ def update_project(db: Session, project_id: str, data: ProjectIn) -> Project:
     if _code_taken(db, data.project_code, exclude_id=project_id):
         raise ProjectError(f"이미 사용 중인 프로젝트 코드입니다: {data.project_code}", 409)
     for k, v in data.model_dump().items():
+        if k in OPTIONAL_UPDATE_FIELDS and k not in data.model_fields_set:
+            continue  # SI-C fields: a client that does not send them keeps the stored value
         setattr(p, k, v)
     db.commit()
     db.refresh(p)

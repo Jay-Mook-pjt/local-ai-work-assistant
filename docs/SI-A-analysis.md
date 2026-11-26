@@ -1,6 +1,7 @@
 # SI-A — AI SI Project Intelligence Platform 전환을 위한 현황 분석
 
 작성일: 2026-11-26 · 대상: 「FINAL PRODUCT ARCHITECTURE — AI SI Project Intelligence Platform」 지시서 11장
+승인: 2026-11-26 사용자가 §10 권장안 8개를 모두 승인 → [SI-B 설계](SI-B-design.md)
 범위: 분석·계획만 했습니다. **소스 코드와 DB는 변경하지 않았습니다.** 실제 DB는 읽기 전용(`sqlite3 -readonly`)으로만 열었습니다.
 
 > 단계 이름: 지시서의 PHASE A~M은 이미 쓰인 PHASE A~K(아키텍처 확장)와 이름이 겹칩니다. 이 문서에서는 **SI-A ~ SI-M**으로 부르겠습니다(승인 필요, §10).

@@ -15,7 +15,7 @@ logs/*
 *.pid
 
 # Local AI models (large; copied separately for closed networks)
-models/
+/models/
 wheelhouse/
 
 # Python
