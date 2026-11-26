@@ -2,6 +2,9 @@ import type { OverallLevel, RiskLevelSetting, RiskSignal, RiskThresholdValues, R
 
 export const RISK_TYPES: RiskType[] = [
   "SCHEDULE_DELAY",
+  "DELIVERABLE_OVERDUE",
+  "DELIVERABLE_MISSING",
+  "TRACE_GAP",
   "CONFLICTING_REQUIREMENT",
   "REPEATED_DELAY",
   "REPEATED_RESCHEDULE",
@@ -19,7 +22,7 @@ export const LEVEL_TONE: Record<OverallLevel, string> = {
   NONE: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
 };
 
-export const TARGET_LABEL = { TASK: "업무", ISSUE: "이슈", DECISION: "결정", WBS: "WBS" } as const;
+export const TARGET_LABEL = { TASK: "업무", ISSUE: "이슈", DECISION: "결정", WBS: "WBS", DELIV: "산출물", DELIV_TYPE: "산출물 유형", REQ: "요구사항" } as const;
 
 /** "23일 (기준: 낮음 14 · 보통 30 · 높음 60일)" — the measured value next to the thresholds it was compared with. */
 export function valueLine(s: Pick<RiskSignal, "value" | "unit" | "measure" | "threshold">): string {

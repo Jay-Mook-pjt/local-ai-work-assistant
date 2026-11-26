@@ -28,6 +28,7 @@ import { MeetingProjectDialog } from "@/components/project/ProjectPicker";
 import { ContinuityView } from "@/components/meeting/ContinuityView";
 import { MeetingBriefingCard } from "@/components/briefing/BriefingDialogs";
 import { MeetingFindingsCard } from "@/components/intel/Findings";
+import { MeetingCandidatesCard } from "@/components/si/MeetingCandidates";
 import { HistoricalContextCard, ProjectMemoryPanel } from "@/components/project/ProjectMemoryPanel";
 import { useAsync } from "@/hooks/useAsync";
 import { formatBytes, formatDate, formatDateTime, formatDuration, isProcessing } from "@/lib/format";
@@ -246,6 +247,7 @@ function MeetingDetail() {
           <div className="space-y-6">
             <ProjectMemoryPanel key={`${meeting.id}-${minutes?.updated_at ?? ""}`} meetingId={meeting.id} projectName={meeting.project.name} />
             <MeetingFindingsCard key={`f-${minutes?.updated_at ?? ""}`} meetingId={meeting.id} projectId={meeting.project.id} />
+            {transcript && <MeetingCandidatesCard meetingId={meeting.id} projectId={meeting.project.id} />}
             <MeetingBriefingCard meetingId={meeting.id} projectId={meeting.project.id} agenda={meeting.agenda} attendees={meeting.attendees} />
             <HistoricalContextCard ctx={minutes?.historical_context} />
           </div>

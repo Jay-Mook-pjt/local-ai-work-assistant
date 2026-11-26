@@ -12,6 +12,9 @@ change in the settings screen (app_settings "risk_thresholds"):
     CONFLICTING_REQUIREMENT decisions that disagree without a change word, unresolved for N days (PI-5 thread state CONFLICT)
     SCHEDULE_DELAY          a WBS task past its planned end by N days, not done (SI-D; a record, so it is judged
                             even before `min_meetings` meetings are held)
+    DELIVERABLE_OVERDUE     a deliverable N days past its due date, not approved / submitted (SI-H)
+    DELIVERABLE_MISSING     a required deliverable type not registered N days after its phase began (SI-H)
+    TRACE_GAP               an approved requirement nothing implements, N days after its approval (SI-H)
 
 value ≥ low → LOW, ≥ medium → MEDIUM, ≥ high → HIGH. '판단 보류' (UNDETERMINED) instead of a level when the
 evidence is not enough: fewer held meetings than `min_meetings`, records that contradict each other
@@ -55,16 +58,20 @@ from app.services.task import CLOSED
 log = logging.getLogger(__name__)
 
 SETTING = "risk_thresholds"
-TYPES = ("REPEATED_ISSUE", "REPEATED_RESCHEDULE", "LONG_OPEN", "NO_ASSIGNEE", "LONG_UNDECIDED", "REPEATED_DELAY", "CONFLICTING_REQUIREMENT", "SCHEDULE_DELAY")
-RECORD_TYPES = {"SCHEDULE_DELAY"}  # measured on planned dates, not on meetings: not held back by min_meetings
+TYPES = ("REPEATED_ISSUE", "REPEATED_RESCHEDULE", "LONG_OPEN", "NO_ASSIGNEE", "LONG_UNDECIDED", "REPEATED_DELAY", "CONFLICTING_REQUIREMENT", "SCHEDULE_DELAY",
+         "DELIVERABLE_OVERDUE", "DELIVERABLE_MISSING", "TRACE_GAP")
+# measured on dates and records, not on meetings: not held back by min_meetings
+RECORD_TYPES = {"SCHEDULE_DELAY", "DELIVERABLE_OVERDUE", "DELIVERABLE_MISSING", "TRACE_GAP"}
 LABEL = {"REPEATED_ISSUE": "동일 이슈 반복", "REPEATED_RESCHEDULE": "일정 반복 변경", "LONG_OPEN": "장기 미완료", "NO_ASSIGNEE": "담당자 미지정",
          "LONG_UNDECIDED": "미결 사항 장기 유지", "REPEATED_DELAY": "같은 업무 반복 지연", "CONFLICTING_REQUIREMENT": "상충 요구사항",
-         "SCHEDULE_DELAY": "WBS 일정 지연"}
+         "SCHEDULE_DELAY": "WBS 일정 지연", "DELIVERABLE_OVERDUE": "산출물 제출 지연", "DELIVERABLE_MISSING": "필수 산출물 누락",
+         "TRACE_GAP": "구현 연결 없는 요구사항"}
 UNIT = {"REPEATED_ISSUE": "회", "REPEATED_RESCHEDULE": "회", "LONG_OPEN": "일", "NO_ASSIGNEE": "일", "LONG_UNDECIDED": "일", "REPEATED_DELAY": "회",
-        "CONFLICTING_REQUIREMENT": "일", "SCHEDULE_DELAY": "일"}
+        "CONFLICTING_REQUIREMENT": "일", "SCHEDULE_DELAY": "일", "DELIVERABLE_OVERDUE": "일", "DELIVERABLE_MISSING": "일", "TRACE_GAP": "일"}
 MEASURE = {"REPEATED_ISSUE": "언급된 회의 수", "REPEATED_RESCHEDULE": "일정 변경 횟수", "LONG_OPEN": "처음 언급 후 지난 날", "NO_ASSIGNEE": "담당자 없이 지난 날",
            "LONG_UNDECIDED": "미결로 지난 날", "REPEATED_DELAY": "미완료로 언급된 회의 수", "CONFLICTING_REQUIREMENT": "충돌 후 지난 날",
-           "SCHEDULE_DELAY": "계획 종료일이 지난 날"}
+           "SCHEDULE_DELAY": "계획 종료일이 지난 날", "DELIVERABLE_OVERDUE": "제출 예정일이 지난 날", "DELIVERABLE_MISSING": "단계가 시작된 뒤 지난 날",
+           "TRACE_GAP": "승인된 뒤 지난 날"}
 DEFAULTS: dict = {
     "min_meetings": 2,
     "REPEATED_ISSUE": {"enabled": True, "low": 2, "medium": 3, "high": 4},
@@ -75,6 +82,9 @@ DEFAULTS: dict = {
     "REPEATED_DELAY": {"enabled": True, "low": 3, "medium": 4, "high": 5},
     "CONFLICTING_REQUIREMENT": {"enabled": True, "low": 0, "medium": 7, "high": 14},
     "SCHEDULE_DELAY": {"enabled": True, "low": 1, "medium": 7, "high": 14},
+    "DELIVERABLE_OVERDUE": {"enabled": True, "low": 1, "medium": 7, "high": 14},
+    "DELIVERABLE_MISSING": {"enabled": True, "low": 0, "medium": 14, "high": 30},
+    "TRACE_GAP": {"enabled": True, "low": 7, "medium": 14, "high": 30},
 }
 COUNT_TYPES = {"REPEATED_ISSUE", "REPEATED_RESCHEDULE", "REPEATED_DELAY"}  # a repetition needs at least 2
 MAX_VALUE = 365
@@ -389,6 +399,44 @@ def _wbs_signals(db: Session, d: _Data, t: dict) -> list[Sig]:
     return out
 
 
+def _si_signals(db: Session, d: _Data, t: dict) -> list[Sig]:
+    """SI-H: deliverables (overdue / required ones missing) and approved requirements nothing implements.
+    risk_signals.target_type is String(10): DELIV / DELIV_TYPE / REQ."""
+    from app.models import ProjectPhase, RequirementVersion  # noqa: PLC0415
+    from app.services.si import deliverable, trace_view  # noqa: PLC0415
+
+    out: list[Sig] = []
+    pid, today = d.project_id, d.today
+    gaps = deliverable.gaps(db, pid, today) if (t["DELIVERABLE_OVERDUE"]["enabled"] or t["DELIVERABLE_MISSING"]["enabled"]) else None
+    link = f"/projects/{pid}?tab=deliverables"
+    if gaps and t["DELIVERABLE_OVERDUE"]["enabled"]:
+        for o in gaps["overdue"]:
+            text = f"산출물 '{o['title']}'({o['type_name']}): 제출 예정일 {o['due_date']}, 상태 {o['status_label']}"
+            out.append(Sig("DELIVERABLE_OVERDUE", "DELIV", o["id"], o["title"], o["days_overdue"],
+                           f"산출물 '{o['title']}'의 제출 예정일이 {o['days_overdue']}일 지났습니다 ({o['status_label']}).",
+                           evidence=[{"meeting_id": None, "meeting_title": None, "date": o["due_date"], "text": text, "timestamp": None}],
+                           metrics={"due_date": o["due_date"], "required": o["required"]}, link=link))
+    if gaps and t["DELIVERABLE_MISSING"]["enabled"]:
+        for mi in gaps["missing"]:
+            ph = db.get(ProjectPhase, mi["phase_id"])
+            began = (ph.actual_start or ph.planned_start) if ph else None
+            days = max(0, (today - began).days) if began and began <= today else 0
+            text = f"'{mi['phase']}' 단계 시작({began.isoformat() if began else '날짜 미입력'}), 필수 산출물 '{mi['type_name']}' 미등록"
+            out.append(Sig("DELIVERABLE_MISSING", "DELIV_TYPE", mi["type_id"], mi["type_name"], days, mi["reason"],
+                           evidence=[{"meeting_id": None, "meeting_title": None, "date": began.isoformat() if began else None, "text": text, "timestamp": None}],
+                           metrics={"phase": mi["phase"]}, link=link))
+    if t["TRACE_GAP"]["enabled"]:
+        m = trace_view.matrix(db, pid)
+        for g in m["gaps"]["no_development"]:
+            approved = db.scalar(select(func.max(RequirementVersion.created_at)).where(RequirementVersion.requirement_id == g["id"]))
+            days = max(0, (today - approved.date()).days) if approved else 0
+            text = f"요구사항 {g['label']}: 승인 {approved.date().isoformat() if approved else '-'}, WBS·업무·산출물 구현 연결 없음"
+            out.append(Sig("TRACE_GAP", "REQ", g["id"], g["label"], days, f"요구사항 {g['label']}이(가) 승인된 지 {days}일이 지났지만 구현 연결이 없습니다.",
+                           evidence=[{"meeting_id": None, "meeting_title": None, "date": approved.date().isoformat() if approved else None, "text": text,
+                                      "timestamp": None}], link=f"/projects/{pid}?tab=trace"))
+    return out
+
+
 def detect(db: Session, project_id: str, today: date | None = None) -> tuple[list[tuple[Sig, str]], dict]:
     """[(signal, level)] above the thresholds + facts about the judgement. Writes nothing (but decision threads may be rebuilt)."""
     from app.intelligence import decisions, engine  # noqa: PLC0415
@@ -398,7 +446,7 @@ def detect(db: Session, project_id: str, today: date | None = None) -> tuple[lis
     t = thresholds(db)
     d = _load(db, project_id, today)
     judged = len(d.held) >= t["min_meetings"]
-    sigs = _task_signals(db, d, t) + _issue_signals(db, d, t) + _decision_signals(db, d, t) + _wbs_signals(db, d, t)
+    sigs = _task_signals(db, d, t) + _issue_signals(db, d, t) + _decision_signals(db, d, t) + _wbs_signals(db, d, t) + _si_signals(db, d, t)
     out: list[tuple[Sig, str]] = []
     for s in sigs:
         lv = level_of(s.value, t[s.type])
@@ -448,7 +496,19 @@ def _extra(db: Session, project_id: str) -> str:
     n, latest = db.execute(select(func.count(), func.max(DecisionThread.updated_at)).where(DecisionThread.project_id == project_id)).one()
     from app.services.si import wbs  # noqa: PLC0415
 
-    return f"{thresholds_hash(thresholds(db))}:{n}:{latest.isoformat() if latest else '-'}:wbs={wbs.state_key(db, project_id)}"
+    return f"{thresholds_hash(thresholds(db))}:{n}:{latest.isoformat() if latest else '-'}:wbs={wbs.state_key(db, project_id)}:si={_si_state(db, project_id)}"
+
+
+def _si_state(db: Session, project_id: str) -> str:
+    """Changes whenever deliverables, phases, requirements or traceability links change (SI-H signals)."""
+    from app.models import Deliverable, ProjectPhase, Requirement, TraceabilityLink  # noqa: PLC0415
+
+    parts = []
+    for model, cols in ((Deliverable, (Deliverable.updated_at,)), (ProjectPhase, (ProjectPhase.updated_at,)), (Requirement, (Requirement.updated_at,)),
+                        (TraceabilityLink, (TraceabilityLink.created_at, TraceabilityLink.decided_at, TraceabilityLink.deleted_at))):
+        row = db.execute(select(func.count(), *[func.max(c) for c in cols]).where(model.project_id == project_id)).one()
+        parts.append(":".join(str(x) for x in row))
+    return "|".join(parts)
 
 
 def refresh(db: Session, project_id: str, today: date | None = None) -> dict:

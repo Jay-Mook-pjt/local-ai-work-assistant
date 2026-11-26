@@ -20,6 +20,7 @@ import {
   traceObjects,
   updateChangeRequest,
 } from "@/services/req";
+import { analyseCrWithAi } from "@/services/ai";
 import { getAccess } from "@/services/si";
 import { decideApproval } from "@/services/wbs";
 import type { ChangeRequest, CrStatus, CrType, Impact, ImpactKind, ObjType } from "@/types/req";
@@ -118,6 +119,7 @@ function ImpactRow({ i, editable, busy, onDecide }: { i: Impact; editable: boole
             경로: {path.map((p, k) => (k === 0 ? p.label : ` → (${p.relation === "IMPLEMENTS" ? "구현" : p.relation === "DEPENDS_ON" ? (p.type === "WBS" ? "선후행" : "의존") : p.relation === "VALIDATES" ? "검증" : "관련"}) ${p.label}`)).join("")}
           </p>
         )}
+        {i.origin === "AI" && i.evidence?.reason && <p className="text-[11px] text-indigo-700 dark:text-indigo-300">AI: {String(i.evidence.reason)}</p>}
         {i.description && <p className="muted text-[11px]">{i.description}</p>}
       </td>
       <td className="py-1.5 pr-2 text-xs whitespace-nowrap">{i.impact_label}</td>
@@ -151,7 +153,10 @@ function ImpactRow({ i, editable, busy, onDecide }: { i: Impact; editable: boole
 
 function CrDialog({ projectId, id, canCreate, onClose, onSaved }: { projectId: string; id: string | null; canCreate: boolean; onClose: () => void; onSaved: () => void }) {
   const [tick, setTick] = useState(0);
-  const detail = useAsync(() => (id ? getChangeRequest(id) : Promise.resolve(null)), [id, tick]);
+  const detail = useAsync(() => (id ? getChangeRequest(id) : Promise.resolve(null)), [id, tick], {
+    pollMs: 3000,
+    shouldPoll: (x) => !!x?.ai_job && ["PENDING", "RUNNING"].includes(x.ai_job.status),
+  });
   const d = detail.data;
   const [f, setF] = useState<Form | null>(id ? null : toForm());
   const [targets, setTargets] = useState<{ type: ObjType; id: string; kind: ImpactKind; label: string }[]>([]);
@@ -327,6 +332,27 @@ function CrDialog({ projectId, id, canCreate, onClose, onSaved }: { projectId: s
 
           {d && (
             <Sec title="변경 영향" hint="사용자 지정 대상과, 추적성 연결(확정된 연결만)을 2단계까지 따라 찾은 제안입니다. 제안은 PM·PL이 확정하거나 제외해야 승인 요청을 할 수 있습니다.">
+              {d.can.analyse && (
+                <Button
+                  variant="secondary"
+                  icon="cpu"
+                  className="mr-2 px-2.5 py-1 text-xs"
+                  loading={busy || (!!d.ai_job && ["PENDING", "RUNNING"].includes(d.ai_job.status))}
+                  onClick={() => void act(() => analyseCrWithAi(d.id), "AI 영향 분석을 시작했습니다. 끝나면 제안이 목록에 추가됩니다.")}
+                >
+                  AI 영향 분석
+                </Button>
+              )}
+              {d.ai_job && (
+                <p className="muted text-xs">
+                  AI 분석:{" "}
+                  {d.ai_job.status === "COMPLETED"
+                    ? `제안 ${String(d.ai_job.result?.added ?? 0)}건 추가 (${formatDateTime(d.ai_job.created_at)})`
+                    : d.ai_job.status === "FAILED"
+                      ? `실패 — ${d.ai_job.error ?? d.ai_job.message ?? ""}`
+                      : d.ai_job.message ?? "대기 중"}
+                </p>
+              )}
               {d.can.analyse && (
                 <Button variant="secondary" className="px-2.5 py-1 text-xs" loading={busy} onClick={() => void act(() => analyseChangeRequest(d.id), (r) => {
                   const x = r as { added: number; updated: number; superseded: number; proposed: number };

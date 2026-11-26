@@ -1,4 +1,5 @@
 import type { CrStatus, CrType, ImpactKind, ObjType, ReqCategory, ReqPriority, ReqStatus, TraceRules } from "@/types/req";
+import type { GraphEdge, GraphNode } from "@/types/trace";
 
 export const REQ_STATUSES: ReqStatus[] = ["DRAFT", "REVIEW", "APPROVED", "IN_PROGRESS", "IMPLEMENTED", "VERIFIED", "DEFERRED", "REJECTED"];
 export const REQ_STATUS_LABEL: Record<ReqStatus, string> = {
@@ -65,3 +66,33 @@ const REQ_FIELD: Record<string, string> = {
 };
 export const fieldLabel = (f: string) => REQ_FIELD[f] ?? f;
 export const SOURCE_LABEL: Record<string, string> = { USER: "", APPROVAL: "승인", CHANGE_REQUEST: "변경 요청", SYSTEM: "시스템", BASELINE: "기준 확정" };
+
+// ---- SI-G: graph layout ----
+
+export interface Placed extends GraphNode {
+  x: number;
+  y: number;
+}
+
+/** Layered layout: one column per distance from the root, nodes of a column sorted by type then label. */
+export function layoutGraph(nodes: GraphNode[], colW: number, rowH: number): { placed: Placed[]; width: number; height: number } {
+  const cols = new Map<number, GraphNode[]>();
+  for (const n of nodes) cols.set(n.depth, [...(cols.get(n.depth) ?? []), n]);
+  let maxRows = 0;
+  const placed: Placed[] = [];
+  for (const [d, ns] of [...cols.entries()].sort((a, b) => a[0] - b[0])) {
+    ns.sort((a, b) => (a.type === b.type ? a.label.localeCompare(b.label, "ko") : a.type.localeCompare(b.type)));
+    maxRows = Math.max(maxRows, ns.length);
+    ns.forEach((n, i) => placed.push({ ...n, x: d * colW, y: i * rowH }));
+  }
+  const depth = Math.max(0, ...nodes.map((n) => n.depth));
+  return { placed, width: (depth + 1) * colW, height: Math.max(1, maxRows) * rowH };
+}
+
+/** Edges whose both ends are placed (the server may cut a large graph). */
+export const drawable = (edges: GraphEdge[], placed: Placed[]) => {
+  const keys = new Set(placed.map((p) => p.key));
+  return edges.filter((e) => keys.has(e.source) && keys.has(e.target));
+};
+
+export const pctText = (v: number | null) => (v === null ? "-" : `${Math.round(v * 100)}%`);

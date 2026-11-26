@@ -21,6 +21,7 @@ from app.intelligence import briefing as _briefing  # noqa: F401 - registers the
 from app.intelligence import decisions as _decisions  # noqa: F401 - registers the decision_certainty job
 from app.services import semantic as _semantic  # noqa: F401 - registers the embed_index job
 from app.intelligence import risk as _risk  # noqa: F401 - registers the risk_summary job
+from app.agents import change_impact_agent as _cia, requirement_candidate_agent as _rca  # noqa: F401, E402 - SI-H jobs
 from app.workflows import definitions as _workflow_definitions  # noqa: F401 - registers the built-in workflows
 from app.workflows import engine as workflow_engine
 from worker import pipeline

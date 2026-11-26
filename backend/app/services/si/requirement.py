@@ -84,7 +84,8 @@ def _check_owner(db: Session, project_id: str, user_id: str | None) -> None:
         raise SIError("담당자는 프로젝트 구성원 중에서 고르세요.", 422)
 
 
-def create(db: Session, project_id: str, values: dict[str, Any], *, by: str) -> Requirement:
+def create(db: Session, project_id: str, values: dict[str, Any], *, by: str, commit: bool = True) -> Requirement:
+    """commit=False: inside a caller's transaction (an approval applying a meeting candidate)."""
     if db.get(Project, project_id) is None:
         raise SIError("프로젝트를 찾을 수 없습니다.", 404)
     v = _clean({k: values[k] for k in (*CONTENT, "owner_user_id", "owner_name", "source", "source_ref") if k in values})
@@ -100,9 +101,12 @@ def create(db: Session, project_id: str, values: dict[str, Any], *, by: str) -> 
         db.add(r)
         return r
 
-    r = ids.issue(db, make)
-    hist.record(db, project_id=project_id, target_type="REQUIREMENT", target_id=r.id, field="title", old=None, new=r.title, by=by)
-    db.commit()
+    r = make() if not commit else ids.issue(db, make)
+    db.flush()
+    hist.record(db, project_id=project_id, target_type="REQUIREMENT", target_id=r.id, field="title", old=None, new=r.title, by=by,
+                source="APPROVAL" if not commit else "USER")
+    if commit:
+        db.commit()
     return r
 
 

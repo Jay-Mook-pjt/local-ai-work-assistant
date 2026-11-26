@@ -13,8 +13,8 @@ from sqlalchemy import select
 from app.api.deps import DB
 from app.core import access
 from app.core.security import actor, audit_request, current_user
-from app.models import User
-from app.services.si import SIError, portfolio, project_org, trace
+from app.models import TraceabilityLink, User
+from app.services.si import SIError, portfolio, project_org, trace, trace_view
 
 router = APIRouter(tags=["si"])
 Hex = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
@@ -58,6 +58,11 @@ def list_users(db: DB) -> list[dict]:
 @router.get("/api/portfolio")
 def get_portfolio(db: DB, request: Request, include_archived: bool = False) -> dict:
     return portfolio.build(db, current_user(request), include_archived=include_archived)
+
+
+@router.get("/api/portfolio/common-issues")
+def get_common_issues(db: DB, request: Request) -> dict:
+    return portfolio.common_issues(db, current_user(request))
 
 
 # ---- members -------------------------------------------------------------------------------------------
@@ -324,7 +329,37 @@ def get_links_of(project_id: Hex, obj_type: ObjType, obj_id: Hex, db: DB, includ
 
 @router.get("/api/projects/{project_id}/trace/integrity")
 def get_integrity(project_id: Hex, db: DB) -> dict:
-    return trace.integrity(db, project_id)
+    """Stored links whose object is gone or now in another project, with readable labels (report only)."""
+    rep = trace.integrity(db, project_id)
+    for p in rep["problems"]:
+        link = db.get(TraceabilityLink, p["link_id"])
+        other_side = ("target", link.target_type, link.target_id) if p["side"] == "source" else ("source", link.source_type, link.source_id)
+        o = trace.resolve(db, other_side[1], other_side[2]) if other_side[1] in trace.RESOLVERS else None
+        p |= {"relation_label": trace.RELATION_LABEL[link.relation_type], "type_label": trace.TYPE_LABEL.get(p["type"], p["type"]),
+              "other_label": o.label if o else None}
+    return rep
+
+
+# ---- SI-G: traceability engine (read side) --------------------------------------------------------------
+
+
+@router.get("/api/projects/{project_id}/trace/graph")
+def get_graph(project_id: Hex, db: DB, type: ObjType, id: Annotated[str, Query(pattern=r"^[0-9a-f]{32}$")],  # noqa: A002
+              depth: Annotated[int, Query(ge=1, le=3)] = 2, include_proposed: bool = False) -> dict:
+    try:
+        return trace_view.graph(db, project_id, type, id, depth=depth, include_proposed=include_proposed)
+    except SIError as exc:
+        raise _err(exc) from exc
+
+
+@router.get("/api/projects/{project_id}/trace/matrix")
+def get_matrix(project_id: Hex, db: DB) -> dict:
+    return trace_view.matrix(db, project_id)
+
+
+@router.get("/api/projects/{project_id}/trace/proposals")
+def get_proposals(project_id: Hex, db: DB) -> list[dict]:
+    return trace_view.proposals(db, project_id)
 
 
 def _link_for(db, request: Request, link_id: str, perm: str):

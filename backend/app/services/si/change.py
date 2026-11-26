@@ -86,7 +86,8 @@ def _target(db: Session, project_id: str, type_: str, oid: str) -> trace.Obj:
     return o
 
 
-def create(db: Session, project_id: str, values: dict[str, Any], *, targets: list[dict], by: str, user_id: str | None) -> ChangeRequest:
+def create(db: Session, project_id: str, values: dict[str, Any], *, targets: list[dict], by: str, user_id: str | None, commit: bool = True,
+           source: str = "MANUAL", source_ref: dict | None = None) -> ChangeRequest:
     if db.get(Project, project_id) is None:
         raise SIError("프로젝트를 찾을 수 없습니다.", 404)
     v = _clean(values)
@@ -102,11 +103,12 @@ def create(db: Session, project_id: str, values: dict[str, Any], *, targets: lis
     def make() -> ChangeRequest:
         n = ids.next_no(db, ChangeRequest, ChangeRequest.cr_no, project_id)
         c = ChangeRequest(project_id=project_id, cr_no=n, cr_code=ids.code("CR", n), created_by=by, requested_by=user_id, status="DRAFT",
-                          requested_at=requested_at, **v)
+                          requested_at=requested_at, source=source, source_ref=source_ref, **v)
         db.add(c)
         return c
 
-    c = ids.issue(db, make)
+    c = make() if not commit else ids.issue(db, make)
+    db.flush()
     seen = set()
     for o, kind, desc in objs:
         if (o.type, o.id) in seen:
@@ -114,8 +116,10 @@ def create(db: Session, project_id: str, values: dict[str, Any], *, targets: lis
         seen.add((o.type, o.id))
         db.add(ChangeImpact(change_request_id=c.id, target_type=o.type, target_id=o.id, impact_kind=kind, description=desc, origin="USER", depth=0,
                             status="CONFIRMED", confirmed_by=by, confirmed_at=utcnow()))
-    hist.record(db, project_id=project_id, target_type="CHANGE_REQUEST", target_id=c.id, field="title", old=None, new=c.title, by=by)
-    db.commit()
+    hist.record(db, project_id=project_id, target_type="CHANGE_REQUEST", target_id=c.id, field="title", old=None, new=c.title, by=by,
+                source="APPROVAL" if not commit else "USER")
+    if commit:
+        db.commit()
     return c
 
 

@@ -146,6 +146,7 @@ export interface PortfolioRow {
     baseline_set: boolean;
   } | null;
   deliverables: { total: number; overdue: number; missing: number; required_done: number; required_total: number };
+  trace: { requirements: number; counted: number; development_rate: number | null; no_development: number; proposed_links: number };
   issues: {
     open: number;
     repeated_unresolved: number;

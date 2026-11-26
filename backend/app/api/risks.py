@@ -98,6 +98,9 @@ class ThresholdsIn(BaseModel):
     REPEATED_DELAY: Level | None = None
     CONFLICTING_REQUIREMENT: Level | None = None
     SCHEDULE_DELAY: Level | None = None
+    DELIVERABLE_OVERDUE: Level | None = None
+    DELIVERABLE_MISSING: Level | None = None
+    TRACE_GAP: Level | None = None
 
 
 class ThresholdsOut(BaseModel):

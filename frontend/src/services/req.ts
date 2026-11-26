@@ -12,6 +12,7 @@ import type {
   TraceObj,
   TraceRules,
 } from "@/types/req";
+import type { Integrity, Proposal, TraceGraph, TraceMatrix } from "@/types/trace";
 
 const enc = encodeURIComponent;
 const qs = (o: Record<string, string | undefined>) => {
@@ -54,3 +55,12 @@ export const linksOf = (pid: string, type: ObjType, id: string) => request<Links
 export const createLink = (pid: string, body: { source_type: ObjType; source_id: string; relation_type: string; target_type: ObjType; target_id: string; note?: string }) =>
   request<{ id: string }>(`/api/projects/${enc(pid)}/links`, { method: "POST", json: body });
 export const deleteLink = (id: string) => request<void>(`/api/links/${enc(id)}`, { method: "DELETE" });
+
+// ---- SI-G: traceability engine ----
+
+export const traceMatrix = (pid: string) => request<TraceMatrix>(`/api/projects/${enc(pid)}/trace/matrix`);
+export const traceGraph = (pid: string, type: ObjType, id: string, depth: number, includeProposed: boolean) =>
+  request<TraceGraph>(`/api/projects/${enc(pid)}/trace/graph${qs({ type, id, depth: String(depth), include_proposed: includeProposed ? "true" : undefined })}`);
+export const traceProposals = (pid: string) => request<Proposal[]>(`/api/projects/${enc(pid)}/trace/proposals`);
+export const traceIntegrity = (pid: string) => request<Integrity>(`/api/projects/${enc(pid)}/trace/integrity`);
+export const decideLink = (id: string, approve: boolean) => request<unknown>(`/api/links/${enc(id)}/decision`, { method: "POST", json: { approve } });

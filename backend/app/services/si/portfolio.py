@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core import access
 from app.intelligence import engine, overview
 from app.models import Project, User
-from app.services.si import deliverable, project_org, wbs
+from app.services.si import deliverable, project_org, trace_view, wbs
 
 _SEV = {"HIGH": 0, "CRITICAL": 0, "MEDIUM": 1, "LOW": 2}
 
@@ -44,6 +44,7 @@ def _row(db: Session, p: Project, today: date, team: dict) -> dict:
         "risk": {"overall": rk["overall"], "open": rk["open"], "top": rk["top"][:3]},
         "wbs": wbs.portfolio_summary(db, p.id, today),  # None when the project has no WBS
         "deliverables": _deliverables(db, p.id, today),
+        "trace": trace_view.coverage(db, p.id),
         "issues": {"open": len(open_issues), "repeated_unresolved": sum(1 for r in rep["items"] if not r["resolved"]),
                    "top": [{"id": i["id"], "kind": i["kind"], "content": i["content"], "severity": i["severity"], "meeting_id": i["meeting_id"],
                             "meeting_date": i["meeting_date"]} for i in open_issues[:3]]},
@@ -84,3 +85,46 @@ def build(db: Session, user: User | None, *, include_archived: bool = False, tod
         },
         "projects": rows,
     }
+
+
+def common_issues(db: Session, user: User | None, today: date | None = None) -> dict:
+    """SI-H: open issues that look the same (same topic words, app.intelligence.rules.same_topic) in two or more
+    projects the user may see. Rule-based, no LLM; archived and completed projects are left out."""
+    from app.intelligence import rules  # noqa: PLC0415
+
+    today = today or date.today()
+    vis = access.visible_project_ids(db, user)
+    projects = [p for p in db.scalars(select(Project).where(Project.status.not_in(("ARCHIVED", "COMPLETED"))).order_by(Project.project_code))
+                if vis is None or p.id in vis]
+    items = []
+    for p in projects:
+        snap, _ = engine.snapshot(db, p.id, today=today)
+        for i in snap["issues"]:
+            if i["status"] != "RESOLVED" and (i["content"] or "").strip():
+                items.append({"project_id": p.id, "project_code": p.project_code, "project_name": p.name, "content": i["content"].strip(),
+                              "severity": i["severity"], "meeting_id": i["meeting_id"], "meeting_date": i["meeting_date"], "kind": i["kind"]})
+    groups: list[list[dict]] = []
+    for it in items:
+        for gr in groups:
+            if any(rules.same_topic(it["content"], x["content"]) for x in gr):
+                gr.append(it)
+                break
+        else:
+            groups.append([it])
+    out = []
+    for gr in groups:
+        pids = list(dict.fromkeys(x["project_id"] for x in gr))
+        if len(pids) < 2:
+            continue
+        seen, uniq = set(), []
+        for x in gr:  # one line per (project, text)
+            k = (x["project_id"], x["content"])
+            if k not in seen:
+                seen.add(k)
+                uniq.append(x)
+        out.append({"topic": min((x["content"] for x in gr), key=len), "project_count": len(pids),
+                    "projects": [{"id": x["project_id"], "code": x["project_code"], "name": x["project_name"]} for x in {y["project_id"]: y for y in gr}.values()],
+                    "items": uniq})
+    out.sort(key=lambda g: (-g["project_count"], -len(g["items"])))
+    return {"today": today.isoformat(), "projects_compared": len(projects), "groups": out,
+            "note": "주제 단어가 같은 미해결 이슈를 묶은 규칙 결과입니다(AI 추정 아님). 볼 수 있는 진행 중 프로젝트만 비교합니다."}

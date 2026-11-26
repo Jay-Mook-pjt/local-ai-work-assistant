@@ -26,6 +26,8 @@ PROMPT_VERSIONS = {
     "briefing_system": "v1", "decision_certainty": "v1",
     # PI-7: summary sentences of the risk signals (no predictions)
     "risk_summary": "v1",
+    "change_impact": "v1",  # SI-H
+    "meeting_candidates": "v1",  # SI-H
 }
 
 

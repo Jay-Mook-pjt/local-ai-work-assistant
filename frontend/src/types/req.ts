@@ -1,4 +1,6 @@
 // SI-E: requirements and change requests. Mirrors backend/app/api/si_req.py.
+import type { AiJob } from "@/types/ai";
+
 export type ReqStatus = "DRAFT" | "REVIEW" | "APPROVED" | "IN_PROGRESS" | "IMPLEMENTED" | "VERIFIED" | "REJECTED" | "DEFERRED";
 export type ReqCategory = "FUNCTIONAL" | "NON_FUNCTIONAL" | "INTERFACE" | "DATA" | "SECURITY" | "PERFORMANCE" | "OTHER";
 export type ReqPriority = "HIGH" | "MEDIUM" | "LOW";
@@ -133,7 +135,7 @@ export interface Impact {
   origin: "USER" | "RULE" | "AI";
   depth: number;
   confidence: number | null;
-  evidence: { path?: { type: string; id: string; label: string; relation?: string }[]; rule?: string } | null;
+  evidence: { path?: { type: string; id: string; label: string; relation?: string }[]; rule?: string; reason?: string; model?: string } | null;
   status: "PROPOSED" | "CONFIRMED" | "DISMISSED" | "SUPERSEDED";
   confirmed_by: string | null;
 }
@@ -154,6 +156,7 @@ export interface ScheduleEffect {
 
 export interface ChangeRequestDetail extends Omit<ChangeRequest, "impacts"> {
   impacts: Impact[];
+  ai_job: AiJob | null;
   history: HistoryRow[];
   pending_approval: PendingApproval | null;
   transitions: Move[];

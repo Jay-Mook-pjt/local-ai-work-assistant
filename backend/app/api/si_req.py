@@ -16,6 +16,8 @@ from app.api.deps import DB
 from app.core import access
 from app.core.security import actor, audit_request, current_user
 from app.models import EntityHistory
+from app.agents import change_impact_agent, requirement_candidate_agent
+from app.models import Meeting
 from app.services.si import SIError, change, requirement, trace
 
 router = APIRouter(tags=["requirements"])
@@ -301,7 +303,9 @@ def get_cr(cid: Hex, db: DB, request: Request) -> dict:
             moves.append({"to": to, "label": change.STATUS_LABEL[to], "note_required": note})
     pend = change.pending_approval(db, c)
     impact = access.can(db, u, "cr.impact", c.project_id)
+    job = change_impact_agent.latest_job(db, c)
     return change.out(c) | {
+        "ai_job": _job_out(job),
         "impacts": change.impacts_out(db, c), "schedule": change.schedule_effect(db, c), "follow_ups": change.follow_ups(db, c),
         "history": _history(db, "CHANGE_REQUEST", c.id), "pending_approval": _approval_out(pend), "transitions": moves,
         "can": {"edit": c.status in change.OPEN and (access.can(db, u, "cr.edit", c.project_id) or (mine and c.status == "DRAFT")),
@@ -391,3 +395,60 @@ def cr_request_approval(cid: Hex, db: DB, request: Request) -> dict:
     except SIError as exc:
         raise _err(exc) from exc
     return {"approval_id": req.id}
+
+
+# ---- SI-H: AI suggestions ---------------------------------------------------------------------------------
+
+
+def _job_out(job) -> dict | None:
+    if job is None:
+        return None
+    return {"id": job.id, "status": job.status, "progress": job.progress, "message": job.message, "error": job.error, "result": job.result,
+            "created_at": job.created_at.isoformat()}
+
+
+@router.post("/api/change-requests/{cid}/analyze-ai", status_code=202)
+def cr_analyse_ai(cid: Hex, db: DB, request: Request) -> dict:
+    """Queues the local-LLM impact suggestions (stored as PROPOSED impacts, origin AI)."""
+    c = _cr(db, request, cid, "cr.impact")
+    try:
+        job = change_impact_agent.enqueue(db, c, by=actor(request))
+    except SIError as exc:
+        raise _err(exc) from exc
+    audit_request(db, request, "CHANGE_IMPACT_AI", target_type="change_request", target_id=c.id, project_id=c.project_id, detail={"job_id": job.id})
+    return {"job_id": job.id, "status": job.status}
+
+
+def _meeting(db, request: Request, mid: str, perms: tuple[str, ...]) -> Meeting:
+    m = db.get(Meeting, mid)
+    if m is None:
+        raise HTTPException(404, "회의를 찾을 수 없습니다.")
+    if not m.project_id:
+        raise HTTPException(409, "프로젝트에 연결된 회의만 요구사항·변경 요청 후보를 찾을 수 있습니다.")
+    u = current_user(request)
+    if not any(access.can(db, u, p, m.project_id) for p in perms):
+        access.require(db, request, perms[0], m.project_id)
+    return m
+
+
+@router.get("/api/meetings/{mid}/candidates")
+def meeting_candidates(mid: Hex, db: DB, request: Request) -> dict:
+    m = _meeting(db, request, mid, ("project.view",))
+    u = current_user(request)
+    job = requirement_candidate_agent.latest_job(db, m)
+    return {"meeting_id": m.id, "project_id": m.project_id,
+            "candidates": [requirement_candidate_agent.out(a) for a in requirement_candidate_agent.candidates_of(db, m)],
+            "job": _job_out(job),
+            "can": {"run": access.can(db, u, "req.edit", m.project_id) or access.can(db, u, "cr.edit", m.project_id),
+                    "decide_requirement": access.can(db, u, "req.edit", m.project_id), "decide_change": access.can(db, u, "cr.edit", m.project_id)}}
+
+
+@router.post("/api/meetings/{mid}/candidates", status_code=202)
+def run_meeting_candidates(mid: Hex, db: DB, request: Request) -> dict:
+    m = _meeting(db, request, mid, ("req.edit", "cr.edit"))
+    try:
+        job = requirement_candidate_agent.enqueue(db, m, by=actor(request))
+    except SIError as exc:
+        raise _err(exc) from exc
+    audit_request(db, request, "MEETING_CANDIDATES_AI", target_type="meeting", target_id=m.id, project_id=m.project_id, detail={"job_id": job.id})
+    return {"job_id": job.id, "status": job.status}

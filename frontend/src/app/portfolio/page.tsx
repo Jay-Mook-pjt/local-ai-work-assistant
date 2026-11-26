@@ -9,6 +9,7 @@ import { useAsync } from "@/hooks/useAsync";
 import { formatDate } from "@/lib/format";
 import { LEVEL_TONE } from "@/lib/risk";
 import { pct, scheduleGap } from "@/lib/si";
+import { commonIssues } from "@/services/ai";
 import { getPortfolio } from "@/services/si";
 import type { PortfolioRow } from "@/types/si";
 
@@ -99,6 +100,14 @@ function ProjectCard({ r }: { r: PortfolioRow }) {
           {!r.wbs.baseline_set && <span className="muted"> · 기준 일정 미확정</span>}
         </p>
       )}
+      {r.trace.counted > 0 && (
+        <p className="text-xs">
+          <Link href={`/projects/${r.id}?tab=trace`} className="hover:text-indigo-600">
+            요구사항 구현 연결 <b className="tabular-nums">{Math.round((r.trace.development_rate ?? 0) * 100)}%</b> ({r.trace.counted - r.trace.no_development}/{r.trace.counted})
+          </Link>
+          {r.trace.proposed_links > 0 && <span className="text-amber-700 dark:text-amber-400"> · 확정 대기 연결 {r.trace.proposed_links}</span>}
+        </p>
+      )}
       {(r.deliverables.total > 0 || r.deliverables.missing > 0) && (
         <p className="text-xs">
           <Link href={`/projects/${r.id}?tab=deliverables`} className="hover:text-indigo-600">
@@ -151,6 +160,41 @@ function ProjectCard({ r }: { r: PortfolioRow }) {
   );
 }
 
+function CommonIssuesCard() {
+  const { data, error } = useAsync(() => commonIssues(), []);
+  if (error) return <Alert title="공통 이슈를 불러오지 못했습니다">{error.message}</Alert>;
+  if (!data) return null;
+  return (
+    <Card title="프로젝트 간 공통 이슈" action={<span className="muted text-xs">진행 중 프로젝트 {data.projects_compared}개 비교</span>}>
+      <p className="muted mb-3 text-xs">{data.note}</p>
+      {data.groups.length === 0 ? (
+        <p className="muted text-sm">두 개 이상의 프로젝트에서 함께 나온 미해결 이슈가 없습니다.</p>
+      ) : (
+        <ul className="space-y-3">
+          {data.groups.map((g) => (
+            <li key={g.topic} className="text-sm">
+              <p className="font-medium">
+                {g.topic} <span className="muted text-xs">· {g.project_count}개 프로젝트</span>
+              </p>
+              <ul className="mt-1 space-y-0.5 text-xs">
+                {g.items.map((i) => (
+                  <li key={`${i.project_id}${i.content}`}>
+                    <Link href={`/projects/${i.project_id}?tab=issues`} className="font-mono hover:text-indigo-600">
+                      {i.project_code}
+                    </Link>{" "}
+                    {i.content}
+                    {i.meeting_date && <span className="muted"> · {formatDate(i.meeting_date)}</span>}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
 export default function PortfolioPage() {
   const [archived, setArchived] = useState(false);
   const { data, error, loading } = useAsync(() => getPortfolio(archived), [archived]);
@@ -195,6 +239,9 @@ export default function PortfolioPage() {
               ))}
             </div>
           )}
+          <div className="mt-5">
+            <CommonIssuesCard />
+          </div>
           <p className="muted mt-4 text-xs">
             위험도는 회의 기록에 규칙을 적용한 결과이고 AI 추정이 아닙니다. 기준일 {formatDate(data.today)}. 정렬: 진행 중 → 위험 높은 순 → 기한 지난 업무 많은 순.
           </p>

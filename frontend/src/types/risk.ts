@@ -6,7 +6,10 @@ export type RiskType =
   | "LONG_UNDECIDED"
   | "REPEATED_DELAY"
   | "CONFLICTING_REQUIREMENT"
-  | "SCHEDULE_DELAY";
+  | "SCHEDULE_DELAY"
+  | "DELIVERABLE_OVERDUE"
+  | "DELIVERABLE_MISSING"
+  | "TRACE_GAP";
 export type RiskLevel = "LOW" | "MEDIUM" | "HIGH" | "UNDETERMINED";
 export type OverallLevel = RiskLevel | "NONE";
 export type RiskStatus = "OPEN" | "DISMISSED" | "GONE";
@@ -26,7 +29,7 @@ export interface RiskSignal {
   level: RiskLevel;
   level_label: string;
   status: RiskStatus;
-  target_type: "TASK" | "ISSUE" | "DECISION" | "WBS" | null;
+  target_type: "TASK" | "ISSUE" | "DECISION" | "WBS" | "DELIV" | "DELIV_TYPE" | "REQ" | null;
   target_ref: string | null;
   subject: string;
   summary: string;
