@@ -178,6 +178,10 @@ def analyze(ctx: Context) -> None:
     )
     ctx.notes = notes
     ctx.timer.mark("save_minutes")
+    from app.intelligence import findings  # noqa: PLC0415
+
+    findings.sync_safely(ctx.db, ctx.meeting)  # Project Intelligence: normalised continuity rows (never blocks the job)
+    ctx.timer.mark("intelligence")  # PI-9: time of the post-analysis rule checks (measured, not changed)
 
 
 STAGES: list[tuple[str, Callable[[Context], None]]] = [
@@ -209,7 +213,14 @@ def run(
         ctx.timer.mark("start")
         for name, stage in STAGES:
             log.info("Job %s: stage %s", job.id, name)
-            stage(ctx)
+            step = job_service.start_step(db, job, name)
+            try:
+                stage(ctx)
+            except Exception as exc:
+                db.rollback()
+                job_service.finish_step(db, step, error=str(exc))
+                raise
+            job_service.finish_step(db, step)
         msg = "회의록 생성 완료"
         if ctx.notes:
             msg += f" · 검토가 필요한 항목 {len(ctx.notes)}개"

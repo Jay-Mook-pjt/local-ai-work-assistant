@@ -54,6 +54,13 @@ def init_db() -> None:
 
     Base.metadata.create_all(bind=engine)
     _add_missing_columns()
+    from app.db import migrate  # noqa: PLC0415
+
+    migrate.run(engine, _sqlite_path(get_settings().resolved_database_url))
+
+
+def _sqlite_path(url: str) -> Path | None:
+    return Path(url[len("sqlite:///"):]) if url.startswith("sqlite:///") else None
 
 
 def _add_missing_columns() -> None:

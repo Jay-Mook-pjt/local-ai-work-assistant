@@ -13,12 +13,25 @@ import type { AnalyzeOptions, Meeting } from "@/types/meeting";
 import type { HistorySearchInput, PastMeetingRef, TaskStatus } from "@/types/project";
 
 /** Select of usable (non-archived) projects. "" = no project. */
-export function ProjectSelect({ id, value, onChange, disabled }: { id?: string; value: string; onChange: (id: string) => void; disabled?: boolean }) {
+export function ProjectSelect({
+  id,
+  value,
+  onChange,
+  disabled,
+  emptyLabel = "프로젝트 없음",
+}: {
+  id?: string;
+  value: string;
+  onChange: (id: string) => void;
+  disabled?: boolean;
+  /** label of the "" option (e.g. "프로젝트 선택" where a project is required) */
+  emptyLabel?: string;
+}) {
   const { data, error } = useAsync(() => listProjects({ status: "ACTIVE" }), []);
   return (
     <>
       <select id={id} className="field" value={value} disabled={disabled || !data} onChange={(e) => onChange(e.target.value)}>
-        <option value="">프로젝트 없음</option>
+        <option value="">{emptyLabel}</option>
         {data?.map((p) => (
           <option key={p.id} value={p.id}>
             {p.name} ({p.project_code})
@@ -159,6 +172,9 @@ function Dialog({ open, onClose, title, children, footer }: { open: boolean; onC
     const d = ref.current;
     if (open && d && !d.open) d.showModal();
     if (!open && d?.open) d.close();
+    return () => {
+      if (d?.open) d.close(); // never leave an invisible modal on a page the router keeps hidden
+    };
   }, [open]);
   return (
     <dialog

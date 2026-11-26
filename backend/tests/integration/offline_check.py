@@ -22,7 +22,7 @@ from pathlib import Path
 
 import httpx
 
-from tests.integration.e2e import API, OLLAMA, REPORT_DIR, Check, fmt, grade, run_meeting, section_for_run, synthesize, write_report
+from tests.integration.e2e import API, OLLAMA, client, REPORT_DIR, Check, fmt, grade, run_meeting, section_for_run, synthesize, write_report
 from tests.integration.scenarios import SCENARIOS
 
 DATA = Path(os.environ["OFFLINE_DATA_DIR"])  # isolated DB/storage of the sandboxed run
@@ -57,7 +57,7 @@ def main() -> int:
     print("[offline] synthesising meeting audio (outside the sandbox: test input only)", flush=True)
     audio, starts, script, _ = synthesize(sc, work)
 
-    with httpx.Client(base_url=API, timeout=120) as c:
+    with client(120) as c:
         r = c.get("/")
         checks.append(Check("웹", "Frontend 페이지 응답", r.status_code == 200, f"HTTP {r.status_code}"))
         h = c.get("/api/health").json()

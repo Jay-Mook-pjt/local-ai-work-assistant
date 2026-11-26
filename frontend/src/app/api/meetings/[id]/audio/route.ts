@@ -20,6 +20,13 @@ export async function POST(request: Request, ctx: RouteContext<"/api/meetings/[i
   const headers: Record<string, string> = { "content-type": contentType };
   const length = request.headers.get("content-length");
   if (length) headers["content-length"] = length;
+  // PHASE C: the backend checks the session and the CSRF header on this upload too.
+  for (const h of ["cookie", "x-requested-with", "user-agent"]) {
+    const v = request.headers.get(h);
+    if (v) headers[h] = v;
+  }
+  const fwd = request.headers.get("x-forwarded-for");
+  if (fwd) headers["x-forwarded-for"] = fwd;
 
   let upstream: Response;
   try {

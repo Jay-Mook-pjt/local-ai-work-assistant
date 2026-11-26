@@ -14,7 +14,15 @@ import threading
 from app.config import get_settings
 from app.db.session import SessionLocal, init_db
 from app.logging_config import setup_logging
-from app.services import job_service
+from app.services import background_jobs, job_service
+from app.services.knowledge import index as _knowledge_index  # noqa: F401 - registers the document_index job
+from app.services.report import generate as _report_generate  # noqa: F401 - registers the report_generate job
+from app.intelligence import briefing as _briefing  # noqa: F401 - registers the briefing_generate job
+from app.intelligence import decisions as _decisions  # noqa: F401 - registers the decision_certainty job
+from app.services import semantic as _semantic  # noqa: F401 - registers the embed_index job
+from app.intelligence import risk as _risk  # noqa: F401 - registers the risk_summary job
+from app.workflows import definitions as _workflow_definitions  # noqa: F401 - registers the built-in workflows
+from app.workflows import engine as workflow_engine
 from worker import pipeline
 
 log = logging.getLogger("worker")
@@ -22,14 +30,24 @@ stop = threading.Event()
 
 
 def run_once(worker_id: str) -> bool:
-    """Claim and process one job. Returns True if a job was processed."""
+    """Claim and process one job — meeting analyses first, then other background work.
+    Returns True if a job was processed."""
     with SessionLocal() as db:
         job = job_service.claim_next(db, worker_id)
-        if job is None:
+        if job is not None:
+            log.info("Claimed job %s (meeting %s)", job.id, job.meeting_id)
+            pipeline.run(db, job)
+            log.info("Job %s finished with %s", job.id, job.status)
+            workflow_engine.tick(db)  # a workflow may have been waiting for this analysis
+            return True
+        bg = background_jobs.claim_next(db, worker_id)
+        if bg is None:
+            workflow_engine.tick(db)  # waiting workflows notice finished jobs / the person's actions
             return False
-        log.info("Claimed job %s (meeting %s)", job.id, job.meeting_id)
-        pipeline.run(db, job)
-        log.info("Job %s finished with %s", job.id, job.status)
+        log.info("Claimed background job %s (%s)", bg.id, bg.kind)
+        background_jobs.run(db, bg)
+        log.info("Background job %s finished with %s", bg.id, bg.status)
+        workflow_engine.tick(db)
         return True
 
 
@@ -42,7 +60,7 @@ def main() -> None:
         signal.signal(sig, lambda *_: stop.set())
 
     with SessionLocal() as db:
-        n = job_service.fail_interrupted(db)
+        n = job_service.fail_interrupted(db) + background_jobs.fail_interrupted(db)
         if n:
             log.warning("Marked %d interrupted job(s) as FAILED", n)
 

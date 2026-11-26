@@ -26,6 +26,8 @@ import { SpeakerPanel } from "@/components/meeting/SpeakerPanel";
 import { TranscriptView } from "@/components/meeting/TranscriptView";
 import { MeetingProjectDialog } from "@/components/project/ProjectPicker";
 import { ContinuityView } from "@/components/meeting/ContinuityView";
+import { MeetingBriefingCard } from "@/components/briefing/BriefingDialogs";
+import { MeetingFindingsCard } from "@/components/intel/Findings";
 import { HistoricalContextCard, ProjectMemoryPanel } from "@/components/project/ProjectMemoryPanel";
 import { useAsync } from "@/hooks/useAsync";
 import { formatBytes, formatDate, formatDateTime, formatDuration, isProcessing } from "@/lib/format";
@@ -63,9 +65,11 @@ function MeetingDetail() {
   const router = useRouter();
   const search = useSearchParams();
   const initialTab = search.get("tab");
-  const [tab, setTab] = useState<Tab>(TAB_IDS.includes(initialTab as Tab) ? (initialTab as Tab) : "minutes");
+  // ?ts=HH:MM:SS (e.g. from a search result) opens the transcript at that moment.
+  const initialTs = search.get("ts");
+  const [tab, setTab] = useState<Tab>(TAB_IDS.includes(initialTab as Tab) ? (initialTab as Tab) : initialTs ? "transcript" : "minutes");
   const [editing, setEditing] = useState(false);
-  const [focusTs, setFocusTs] = useState<string | null>(null);
+  const [focusTs, setFocusTs] = useState<string | null>(initialTs && /^\d{2}:\d{2}:\d{2}$/.test(initialTs) ? initialTs : null);
   const [retrying, setRetrying] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -159,6 +163,9 @@ function MeetingDetail() {
                 다시 분석
               </Button>
             )}
+            <LinkButton href={`/workflow?meeting=${meeting.id}`} variant="secondary" icon="refresh">
+              워크플로로 진행
+            </LinkButton>
             <Button variant="secondary" icon="trash" onClick={() => setConfirmDelete(true)}>
               삭제
             </Button>
@@ -238,6 +245,8 @@ function MeetingDetail() {
         {tab === "project" && meeting.project && (
           <div className="space-y-6">
             <ProjectMemoryPanel key={`${meeting.id}-${minutes?.updated_at ?? ""}`} meetingId={meeting.id} projectName={meeting.project.name} />
+            <MeetingFindingsCard key={`f-${minutes?.updated_at ?? ""}`} meetingId={meeting.id} projectId={meeting.project.id} />
+            <MeetingBriefingCard meetingId={meeting.id} projectId={meeting.project.id} agenda={meeting.agenda} attendees={meeting.attendees} />
             <HistoricalContextCard ctx={minutes?.historical_context} />
           </div>
         )}

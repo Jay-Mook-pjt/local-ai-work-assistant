@@ -174,6 +174,7 @@ def test_migration_adds_project_columns_with_fk_and_index_without_data_loss():
         conn.execute(text("INSERT INTO meetings (id, title, meeting_date, attendees, purpose, agenda, instructions, status, created_at, updated_at) "
                           "VALUES ('m1', '기존 회의', '2026-11-01', '[]', '', '[]', '', 'COMPLETED', '2026-11-01', '2026-11-01')"))
         conn.execute(text("INSERT INTO action_items VALUES ('a1', 'm1', 0, '기존 업무', '김민수', '내일', 'DONE', '', '00:00:10')"))
+    engine.dispose()  # that pooled connection still has foreign_keys=OFF; new connections get the app's pragmas again
     _add_missing_columns()
     insp = inspect(engine)
     cols = {c["name"] for c in insp.get_columns("action_items")}
@@ -231,3 +232,41 @@ def test_detail_tabs_only_show_this_projects_data(client, db):
     blob = " ".join(client.get(f"{base}/{t}").text for t in ("meetings", "action-items", "decisions", "issues", "memory"))
     assert "B " not in blob and "X " not in blob and "미지정" not in blob
     assert client.get(f"/api/projects/{'0' * 32}/decisions").status_code == 404
+
+
+# --- PHASE D: goal / memo / documents tab ------------------------------------------------------
+
+
+def test_goal_and_memo(client):
+    p = make_project(client, goal="  12월까지 전 상품 자동화  ", memo="고객 담당: 김부장\n주간 회의는 화요일")
+    assert p["goal"] == "12월까지 전 상품 자동화" and p["memo"].startswith("고객 담당")
+    body = {k: p[k] for k in ("name", "project_code", "description", "customer_name", "manager", "start_date", "end_date", "status", "keywords")}
+    r = client.put(f"/api/projects/{p['id']}", json=body | {"goal": "", "memo": "변경된 메모"})
+    assert r.status_code == 200 and (r.json()["goal"], r.json()["memo"]) == ("", "변경된 메모")
+    r = client.put(f"/api/projects/{p['id']}", json=body)  # older clients without the new fields still work
+    assert r.status_code == 200
+    assert client.post("/api/projects", json={"name": "x", "project_code": "X9", "memo": "m" * 20001}).status_code == 422
+
+
+def test_existing_projects_without_goal_or_memo_still_load(client, db):
+    from app.models import Project  # noqa: PLC0415
+
+    db.add(Project(project_code="OLD", name="기존 프로젝트"))  # rows created before PHASE D have NULL goal/memo
+    db.commit()
+    rows = client.get("/api/projects").json()
+    assert rows[0]["goal"] in (None, "") and rows[0]["memo"] in (None, "")
+
+
+def test_documents_tab_lists_only_this_projects_minutes_docx(client, db):
+    a = make_project(client, project_code="A")
+    b = make_project(client, project_code="B")
+    ma = make_meeting(client, title="A 회의")
+    mb = make_meeting(client, title="B 회의")
+    link(db, ma["id"], a["id"])
+    link(db, mb["id"], b["id"])
+    for m in (ma, mb):
+        client.put(f"/api/meetings/{m['id']}/minutes", json={"meeting_summary": "요약"})
+        assert client.post(f"/api/meetings/{m['id']}/export").status_code in (200, 201)
+    docs = client.get(f"/api/projects/{a['id']}/exports").json()
+    assert [(d["meeting_title"], d["filename"].endswith(".docx")) for d in docs] == [("A 회의", True)]
+    assert client.get(f"/api/projects/{'0' * 32}/exports").status_code == 404

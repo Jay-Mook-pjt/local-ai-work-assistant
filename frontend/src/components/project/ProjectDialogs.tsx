@@ -20,13 +20,17 @@ export function ProjectStatusBadge({ status }: { status: ProjectStatus }) {
   return <Badge className={STATUS_COLORS[status]}>{PROJECT_STATUS_LABEL[status]}</Badge>;
 }
 
-function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer: ReactNode; wide?: boolean }) {
+export function Modal({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
+    // A page kept hidden by the router (cacheComponents) must not leave an invisible modal blocking the visible page.
+    return () => {
+      if (d.open) d.close();
+    };
   }, [open]);
   return (
     <dialog
@@ -112,6 +116,11 @@ function ProjectForm({ project, onClose, onSaved }: FormProps) {
             <textarea id="p-desc" className="field min-h-20" value={v.description} maxLength={5000} onChange={(e) => set("description", e.target.value)} />
           </Field>
         </div>
+        <div className="sm:col-span-2">
+          <Field label="프로젝트 목표" htmlFor="p-goal">
+            <textarea id="p-goal" className="field min-h-16" value={v.goal} maxLength={2000} onChange={(e) => set("goal", e.target.value)} placeholder="예: 12월 둘째 주까지 전 상품 테스트 자동화" />
+          </Field>
+        </div>
         <Field label="고객사 · 관련 조직" htmlFor="p-cust">
           <input id="p-cust" className="field" value={v.customer_name} maxLength={200} onChange={(e) => set("customer_name", e.target.value)} />
         </Field>
@@ -136,6 +145,11 @@ function ProjectForm({ project, onClose, onSaved }: FormProps) {
         <Field label="주요 키워드" htmlFor="p-kw" hint="Enter 또는 쉼표로 추가 · 과거 회의 검색에 사용">
           <ChipInput id="p-kw" value={v.keywords} onChange={(k) => set("keywords", k)} placeholder="예: CheckMATE" />
         </Field>
+        <div className="sm:col-span-2">
+          <Field label="프로젝트 메모" htmlFor="p-memo" hint="사용자가 직접 적는 메모입니다. AI 분석 결과와 구분되어 저장됩니다.">
+            <textarea id="p-memo" className="field min-h-20" value={v.memo} maxLength={20000} onChange={(e) => set("memo", e.target.value)} />
+          </Field>
+        </div>
         {error && (
           <div ref={errorRef} className="sm:col-span-2">
             <Alert title="저장하지 못했습니다.">{error}</Alert>
@@ -213,6 +227,7 @@ function RemoveProject({ project, onClose, onDone }: RemoveProps) {
         {preview && (
           <ul className="space-y-1 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
             <li>연결 해제되는 회의: {preview.meetings_unlinked}건 (보존)</li>
+            {!!preview.documents_unlinked && <li>연결 해제되는 업무 문서: {preview.documents_unlinked}건 (보존, 검색에서 제외)</li>}
             <li>연결 해제되는 후속 업무: {preview.action_items_unlinked}건 (보존)</li>
             <li className="text-red-700 dark:text-red-400">
               삭제되는 프로젝트 기록: 결정사항 {preview.decisions_deleted} · 이슈 {preview.issues_deleted} · 회의 관계 {preview.relations_deleted} · 프로젝트 메모리 {preview.memories_deleted}

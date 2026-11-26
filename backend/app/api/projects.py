@@ -2,9 +2,10 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path, Query, status
+from fastapi import APIRouter, HTTPException, Path, Query, Request, status
 
 from app.api.deps import DB
+from app.core.security import audit_request
 from app.schemas.meeting import MeetingOut
 from app.schemas.project import (
     HistoryContextOut,
@@ -13,6 +14,7 @@ from app.schemas.project import (
     ProjectDecisionsOut,
     ProjectDeletePreview,
     ProjectDeleteResult,
+    ProjectExportOut,
     ProjectIn,
     ProjectIssuesOut,
     ProjectMemoryOut,
@@ -56,10 +58,12 @@ def get_project(project_id: ProjectId, db: DB) -> ProjectOut:
 
 
 @router.put("/{project_id}", response_model=ProjectOut)
-def update_project(project_id: ProjectId, body: ProjectIn, db: DB) -> ProjectOut:
+def update_project(project_id: ProjectId, body: ProjectIn, db: DB, request: Request) -> ProjectOut:
     """Full update. Archiving = status ARCHIVED (keeps everything, hidden from the default list)."""
     try:
-        return project_service.to_out(db, project_service.update_project(db, project_id, body))
+        p = project_service.update_project(db, project_id, body)
+        audit_request(db, request, "PROJECT_UPDATE", target_type="project", target_id=project_id, project_id=project_id, detail={"status": p.status, "name": p.name})
+        return project_service.to_out(db, p)
     except project_service.ProjectError as exc:
         raise _err(exc) from exc
 
@@ -73,12 +77,13 @@ def delete_preview(project_id: ProjectId, db: DB) -> ProjectDeletePreview:
 
 
 @router.delete("/{project_id}", response_model=ProjectDeleteResult)
-def delete_project(project_id: ProjectId, db: DB, confirm_code: Annotated[str | None, Query(max_length=50)] = None) -> ProjectDeleteResult:
+def delete_project(project_id: ProjectId, db: DB, request: Request, confirm_code: Annotated[str | None, Query(max_length=50)] = None) -> ProjectDeleteResult:
     """Requires ?confirm_code=<project_code>. Meetings and minutes are kept and only unlinked."""
     try:
         n = project_service.delete(db, project_id, confirm_code)
     except project_service.ProjectError as exc:
         raise _err(exc) from exc
+    audit_request(db, request, "DELETE", target_type="project", target_id=project_id, detail={"project_code": confirm_code, "meetings_unlinked": n})
     return ProjectDeleteResult(deleted=True, meetings_unlinked=n)
 
 
@@ -120,7 +125,7 @@ def project_issues(project_id: ProjectId, db: DB) -> ProjectIssuesOut:
 @router.get("/{project_id}/memory", response_model=list[ProjectMemoryOut])
 def project_memory(project_id: ProjectId, db: DB) -> list[ProjectMemoryOut]:
     try:
-        return [ProjectMemoryOut.model_validate(m) for m in project_service.memories(db, project_id)]
+        return project_service.memories_out(db, project_id)
     except project_service.ProjectError as exc:
         raise _err(exc) from exc
 
@@ -134,5 +139,15 @@ def history_search(project_id: ProjectId, body: HistorySearchIn, db: DB) -> Hist
     related decisions, recency). Read-only; nothing outside the project is searched."""
     try:
         return project_service.history_context(db, project_id, body)
+    except project_service.ProjectError as exc:
+        raise _err(exc) from exc
+
+
+
+@router.get("/{project_id}/exports", response_model=list[ProjectExportOut])
+def project_exports(project_id: ProjectId, db: DB) -> list[ProjectExportOut]:
+    """Generated minutes DOCX of this project's meetings (uploaded work documents arrive in PHASE F)."""
+    try:
+        return project_service.exports(db, project_id)
     except project_service.ProjectError as exc:
         raise _err(exc) from exc

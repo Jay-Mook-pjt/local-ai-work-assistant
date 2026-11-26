@@ -24,8 +24,10 @@ class ProjectIn(BaseModel):
     end_date: date | None = None
     status: ProjectStatus = "PLANNED"
     keywords: list[str] = Field(default_factory=list, max_length=30)
+    goal: str = Field(default="", max_length=2000)
+    memo: str = Field(default="", max_length=20000)
 
-    @field_validator("name", "description", "customer_name", "manager")
+    @field_validator("name", "description", "customer_name", "manager", "goal", "memo")
     @classmethod
     def _strip(cls, v: str) -> str:
         return v.strip()
@@ -77,6 +79,8 @@ class ProjectOut(BaseModel):
     end_date: date | None
     status: ProjectStatus
     keywords: list[str]
+    goal: str | None = ""
+    memo: str | None = ""
     created_at: datetime
     updated_at: datetime
     # Aggregates (scoped to this project's meetings only)
@@ -96,6 +100,7 @@ class ProjectDeletePreview(BaseModel):
     issues_deleted: int
     relations_deleted: int
     memories_deleted: int
+    documents_unlinked: int = 0  # uploaded work documents (kept, project link removed)
     confirm_with: str = Field(description="Send this value as ?confirm_code= to delete")
 
 
@@ -172,6 +177,8 @@ class ProjectMemoryOut(BaseModel):
     importance: int
     review_status: str
     created_at: datetime
+    meeting_title: str | None = None
+    meeting_date: date | None = None
 
 
 class ProjectDecisionsOut(BaseModel):
@@ -246,7 +253,7 @@ class HistoryContextOut(BaseModel):
 
 # ---- Project memory proposals (PHASE 8-5) ---------------------------------------------
 
-MemoryKind = Literal["DECISION", "ISSUE", "SUMMARY", "TASK_STATUS", "DECISION_CHANGE", "ISSUE_STATUS"]
+MemoryKind = Literal["DECISION", "ISSUE", "SUMMARY", "TASK_STATUS", "DECISION_CHANGE", "ISSUE_STATUS", "TASK_ASSIGNEE", "TASK_DUE"]
 
 
 class SimilarRecord(SourceMeeting):
@@ -293,3 +300,12 @@ class MemoryApplyItem(BaseModel):
 
 class MemoryApplyIn(BaseModel):
     items: list[MemoryApplyItem] = Field(min_length=1, max_length=200)
+
+
+class ProjectExportOut(SourceMeeting):
+    """A generated minutes document (DOCX) of one of the project's meetings."""
+
+    id: str
+    filename: str
+    size_bytes: int
+    created_at: datetime

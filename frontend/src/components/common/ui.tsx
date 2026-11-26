@@ -243,6 +243,10 @@ export function ConfirmDialog({
     if (!d) return;
     if (open && !d.open) d.showModal();
     if (!open && d.open) d.close();
+    // A page kept hidden by the router (cacheComponents) must not leave an invisible modal blocking the visible page.
+    return () => {
+      if (d.open) d.close();
+    };
   }, [open]);
   return (
     <dialog

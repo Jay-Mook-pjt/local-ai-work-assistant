@@ -9,19 +9,36 @@ import { SourceChip } from "@/components/meeting/SourceChip";
 import { ProjectFormDialog, ProjectStatusBadge, RemoveProjectDialog } from "@/components/project/ProjectDialogs";
 import { LinkMeetingsDialog } from "@/components/project/ProjectPicker";
 import { useAsync } from "@/hooks/useAsync";
-import { formatDate } from "@/lib/format";
+import { DocumentDetailDialog, UploadDocumentDialog } from "@/components/knowledge/DocumentDialogs";
+import { DocumentTable, SearchPanel } from "@/components/knowledge/KnowledgeViews";
+import { BriefingStatusBadge, NewBriefingDialog } from "@/components/briefing/BriefingDialogs";
+import { ProjectFindings } from "@/components/intel/Findings";
+import { ProjectRisks } from "@/components/intel/Risks";
+import { ProjectIntelligenceTab } from "@/components/intel/ProjectIntelligence";
+import { NewReportDialog } from "@/components/report/NewReportDialog";
+import { ReportList } from "@/components/report/ReportList";
+import { listReports } from "@/services/reports";
+import { listBriefings } from "@/services/briefings";
+import { listProjectDocuments } from "@/services/knowledge";
+import { formatBytes, formatDate } from "@/lib/format";
 import { TASK_STATUS_LABEL, isOpenTask } from "@/lib/project";
 import { NotFoundError } from "@/services/api";
-import { getProject, getProjectDecisions, getProjectIssues, listProjectActionItems, listProjectMeetings, listProjectMemory } from "@/services/projects";
+import { getProject, getProjectDecisions, getProjectIssues, listProjectActionItems, listProjectExports, listProjectMeetings, listProjectMemory } from "@/services/projects";
 import type { Project, SourceMeeting, TaskStatus } from "@/types/project";
 
 const TABS = [
   { id: "overview", label: "개요" },
+  { id: "intelligence", label: "인텔리전스" },
   { id: "meetings", label: "회의 이력" },
   { id: "decisions", label: "주요 결정사항" },
   { id: "actions", label: "후속 업무" },
   { id: "issues", label: "주요 이슈" },
+  { id: "documents", label: "문서" },
   { id: "memory", label: "AI 프로젝트 메모리" },
+  { id: "continuity", label: "연속성 분석" },
+  { id: "risks", label: "위험 분석" },
+  { id: "reports", label: "보고서" },
+  { id: "briefings", label: "회의 브리핑" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 const TAB_IDS = TABS.map((t) => t.id) as readonly string[];
@@ -77,6 +94,12 @@ function Overview({ p }: { p: Project }) {
     <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
       <Card title="프로젝트 정보">
         {p.description && <p className="mb-4 text-sm whitespace-pre-wrap">{p.description}</p>}
+        {p.goal && (
+          <div className="mb-4 rounded-lg bg-indigo-50 p-3 text-sm dark:bg-indigo-500/10">
+            <p className="mb-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300">목표</p>
+            <p className="whitespace-pre-wrap">{p.goal}</p>
+          </div>
+        )}
         <dl className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-[9rem_1fr]">
           {rows.map(([k, v]) => (
             <div key={k} className="contents">
@@ -102,6 +125,12 @@ function Overview({ p }: { p: Project }) {
           </div>
         </dl>
       </Card>
+      {p.memo && (
+        <Card title="프로젝트 메모" className="lg:col-span-2">
+          <p className="muted mb-2 text-xs">사용자가 직접 적은 메모입니다 (AI 분석 결과 아님).</p>
+          <p className="text-sm whitespace-pre-wrap">{p.memo}</p>
+        </Card>
+      )}
     </div>
   );
 }
@@ -153,6 +182,11 @@ function DecisionsTab({ id }: { id: string }) {
   if (!data) return <Loading />;
   return (
     <div className="space-y-6">
+      <p className="text-sm">
+        <Link href={`/decisions?view=threads&project=${id}`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+          결정 흐름 보기 (변경 이력·충돌·확정 여부)
+        </Link>
+      </p>
       <Section title={`프로젝트 확정 결정 (${data.confirmed.length})`} hint={CONFIRMED_HINT}>
         {data.confirmed.length ? (
           <ul className="space-y-2">
@@ -307,36 +341,199 @@ function IssuesTab({ id }: { id: string }) {
   );
 }
 
+const MEMORY_GROUPS: [string, string][] = [
+  ["DECISION", "결정"],
+  ["ISSUE", "이슈"],
+  ["ACTION", "업무"],
+  ["CHANGE", "변경"],
+  ["SUMMARY", "회의 요약"],
+  ["NOTE", "메모"],
+];
+
 function MemoryTab({ id }: { id: string }) {
   const { data, error } = useAsync(() => listProjectMemory(id), [id]);
   if (error) return <Alert title="프로젝트 메모리를 불러오지 못했습니다.">{error.message}</Alert>;
   if (!data) return <Loading />;
+  const known = new Set(MEMORY_GROUPS.map(([k]) => k));
+  const groups = [...MEMORY_GROUPS, ...[...new Set(data.map((m) => m.memory_type))].filter((t) => !known.has(t)).map((t) => [t, t] as [string, string])];
   return (
-    <div className="space-y-3">
+    <div className="space-y-5">
       <Alert tone="info" title="AI 프로젝트 메모리">
-        회의를 거듭하며 쌓이는 프로젝트의 핵심 맥락입니다. AI가 제안한 항목은 사용자가 승인한 뒤에만 여기에 저장되고, 다음 회의록을 만들 때 참고 자료로 쓰입니다.
+        회의를 거듭하며 쌓이는 프로젝트의 핵심 맥락입니다. AI가 제안한 항목은 사용자가 승인한 뒤에만 여기에 저장되고, 다음 회의록을 만들 때 참고 자료로 쓰입니다. 원본 회의록을 대신하지 않으며, 항목마다 출처 회의가 연결됩니다.
       </Alert>
-      {data.length ? (
-        <ul className="space-y-2">
-          {data.map((m) => (
-            <li key={m.id} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
-              <div className="mb-1 flex items-center gap-2">
-                <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">{m.memory_type}</Badge>
-                <span className="muted text-xs">중요도 {m.importance}/5</span>
-                {m.source_meeting_id && (
-                  <Link href={`/meetings/${m.source_meeting_id}`} className="muted text-xs hover:text-indigo-600">
-                    출처 회의
-                  </Link>
-                )}
+      {data.length === 0 && <EmptyState icon="cpu" title="아직 저장된 메모리가 없습니다." description="회의 화면의 '프로젝트 메모리' 탭에서 AI 제안을 승인하면 여기에 쌓입니다." />}
+      {groups.map(([type, label]) => {
+        const items = data.filter((m) => m.memory_type === type);
+        if (!items.length) return null;
+        return (
+          <Section key={type} title={`${label} (${items.length})`}>
+            <ul className="space-y-2">
+              {items.map((m) => (
+                <li key={m.id} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+                  <div className="mb-1 flex flex-wrap items-center gap-2">
+                    <span className="muted text-xs">중요도 {m.importance}/5 · 승인 {formatDate(m.created_at)}</span>
+                    {m.source_meeting_id && m.meeting_title && m.meeting_date && (
+                      <SourceChip s={{ meeting_id: m.source_meeting_id, meeting_title: m.meeting_title, meeting_date: m.meeting_date }} />
+                    )}
+                  </div>
+                  <p className="whitespace-pre-wrap">{m.memory_content}</p>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        );
+      })}
+    </div>
+  );
+}
+
+function DocumentsTab({ id }: { id: string }) {
+  const { data, error } = useAsync(() => listProjectExports(id), [id]);
+  if (error) return <Alert title="문서를 불러오지 못했습니다.">{error.message}</Alert>;
+  if (!data) return <Loading />;
+  return (
+    <div className="space-y-5">
+      <Section title={`회의록 문서 (${data.length})`} hint="이 프로젝트 회의에서 만든 DOCX 회의록입니다.">
+        {data.length ? (
+          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            {data.map((d) => (
+              <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                <div className="min-w-0">
+                  <a href={`/api/documents/${d.id}/download`} className="font-medium hover:text-indigo-600 dark:hover:text-indigo-400">
+                    {d.filename}
+                  </a>
+                  <p className="muted text-xs">
+                    {formatBytes(d.size_bytes)} · 생성 {formatDate(d.created_at)}
+                  </p>
+                </div>
+                <SourceChip s={d} />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="muted text-sm">아직 만든 회의록 문서가 없습니다. 회의 화면의 &lsquo;문서 · 이메일&rsquo; 탭에서 DOCX를 만들 수 있습니다.</p>
+        )}
+      </Section>
+      <WorkDocuments id={id} />
+    </div>
+  );
+}
+
+/** Uploaded work documents of this project (PHASE F) + search within the project. */
+function WorkDocuments({ id }: { id: string }) {
+  const { data, error, setData, reload } = useAsync(() => listProjectDocuments(id), [id], {
+    pollMs: 2000,
+    shouldPoll: (d) => !!d?.some((x) => x.text_status === "PENDING"),
+  });
+  const [uploading, setUploading] = useState(false);
+  const [open, setOpen] = useState<{ id: string; chunk?: string } | null>(null);
+  const [searching, setSearching] = useState(false);
+  return (
+    <>
+      <Section title={`업무 문서${data ? ` (${data.length})` : ""}`} hint="PDF·DOCX·XLSX·PPTX·TXT·MD. 이 프로젝트 안에서만 검색됩니다.">
+        <div className="mb-3 flex flex-wrap gap-2">
+          <Button icon="upload" onClick={() => setUploading(true)}>
+            문서 등록
+          </Button>
+          <Button variant="secondary" icon="search" onClick={() => setSearching((v) => !v)}>
+            {searching ? "검색 닫기" : "문서·회의 검색"}
+          </Button>
+        </div>
+        {searching && (
+          <div className="mb-4 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+            <SearchPanel projectId={id} onOpenDocument={(doc, chunk) => setOpen({ id: doc, chunk })} />
+          </div>
+        )}
+        {error && <Alert title="업무 문서를 불러오지 못했습니다.">{error.message}</Alert>}
+        {!data && !error && <Loading />}
+        {data && (
+          <DocumentTable
+            docs={data}
+            onOpen={(doc) => setOpen({ id: doc })}
+            onChanged={(d) => {
+              setData(data.map((x) => (x.id === d.id ? { ...x, ...d } : x)));
+              if (d.text_status === "PENDING") reload();
+            }}
+            onRemoved={(doc) => setData(data.filter((x) => x.id !== doc))}
+          />
+        )}
+      </Section>
+      <UploadDocumentDialog
+        open={uploading}
+        projectId={id}
+        onClose={() => setUploading(false)}
+        onUploaded={() => {
+          setUploading(false);
+          reload();
+        }}
+      />
+      <DocumentDetailDialog id={open?.id ?? null} focusChunk={open?.chunk} onClose={() => setOpen(null)} onChanged={() => reload()} />
+    </>
+  );
+}
+
+/** Reports about this project (its own + multi-project reports that include it). */
+function ReportsTab({ id }: { id: string }) {
+  const router = useRouter();
+  const [creating, setCreating] = useState(false);
+  const { data, error } = useAsync(() => listReports({ project: id }), [id], {
+    pollMs: 2500,
+    shouldPoll: (d) => !!d?.some((r) => r.generation === "PENDING"),
+  });
+  return (
+    <Section title={`보고서${data ? ` (${data.length})` : ""}`} hint="이 프로젝트의 회의록·업무·결정·이슈·문서 기록으로 만든 보고서입니다.">
+      <div className="mb-3 flex flex-wrap gap-2">
+        <Button icon="plus" onClick={() => setCreating(true)}>
+          새 보고서
+        </Button>
+        <LinkButton href={`/emails?project=${id}`} variant="secondary" icon="mail">
+          진행 현황 메일
+        </LinkButton>
+      </div>
+      {error && <Alert title="보고서를 불러오지 못했습니다.">{error.message}</Alert>}
+      {!data && !error && <Loading />}
+      {data && <ReportList reports={data} showProject={false} />}
+      <NewReportDialog open={creating} projectId={id} onClose={() => setCreating(false)} onCreated={(r) => (setCreating(false), router.push(`/reports/${r.id}`))} />
+    </Section>
+  );
+}
+
+function BriefingsTab({ id }: { id: string }) {
+  const router = useRouter();
+  const [creating, setCreating] = useState(false);
+  const { data, error } = useAsync(() => listBriefings(id), [id], {
+    pollMs: 2500,
+    shouldPoll: (d) => !!d?.some((b) => b.status === "PENDING"),
+  });
+  return (
+    <Section title={`회의 사전 브리핑${data ? ` (${data.length})` : ""}`} hint="다가오는 회의 전에, 그 날짜 이전의 이 프로젝트 기록만으로 만든 준비 자료입니다.">
+      <div className="mb-3">
+        <Button icon="plus" onClick={() => setCreating(true)}>
+          새 브리핑
+        </Button>
+      </div>
+      {error && <Alert title="브리핑을 불러오지 못했습니다.">{error.message}</Alert>}
+      {!data && !error && <Loading />}
+      {data && data.length === 0 && <p className="muted text-sm">아직 만든 브리핑이 없습니다.</p>}
+      {data && data.length > 0 && (
+        <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+          {data.map((b) => (
+            <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+              <div className="min-w-0">
+                <Link href={`/briefings/${b.id}`} className="font-medium hover:text-indigo-600 dark:hover:text-indigo-400">
+                  {b.scheduled_date ?? "날짜 미정"} 회의 브리핑{b.meeting_title ? ` · ${b.meeting_title}` : ""}
+                </Link>
+                <p className="muted truncate text-xs">
+                  {b.agenda.length ? `안건: ${b.agenda.join(", ")}` : "안건 없음"} · {formatDate(b.created_at)} 작성
+                </p>
               </div>
-              <p className="whitespace-pre-wrap">{m.memory_content}</p>
+              <BriefingStatusBadge b={b} />
             </li>
           ))}
         </ul>
-      ) : (
-        <EmptyState icon="cpu" title="아직 저장된 메모리가 없습니다." />
       )}
-    </div>
+      <NewBriefingDialog open={creating} projectId={id} onClose={() => setCreating(false)} onCreated={(b) => (setCreating(false), router.push(`/briefings/${b.id}`))} />
+    </Section>
   );
 }
 
@@ -388,13 +585,19 @@ function ProjectDetail() {
       <Tabs tabs={TABS.map((t) => ({ ...t, count: t.id === "meetings" ? p.meeting_count : t.id === "actions" ? p.open_action_count : undefined }))} value={tab} onChange={change} />
       <div className="mt-5">
         {tab === "overview" && <Overview p={p} />}
-        {tab !== "overview" && (
+        {tab === "intelligence" && <ProjectIntelligenceTab projectId={id} />}
+        {tab !== "overview" && tab !== "intelligence" && (
           <Card>
             {tab === "meetings" && <MeetingsTab id={id} archived={p.status === "ARCHIVED"} onChanged={() => void getProject(id).then(setData)} />}
             {tab === "decisions" && <DecisionsTab id={id} />}
             {tab === "actions" && <ActionsTab id={id} />}
             {tab === "issues" && <IssuesTab id={id} />}
+            {tab === "documents" && <DocumentsTab id={id} />}
             {tab === "memory" && <MemoryTab id={id} />}
+            {tab === "reports" && <ReportsTab id={id} />}
+            {tab === "briefings" && <BriefingsTab id={id} />}
+            {tab === "continuity" && <ProjectFindings projectId={id} />}
+            {tab === "risks" && <ProjectRisks projectId={id} />}
           </Card>
         )}
       </div>

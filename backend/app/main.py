@@ -8,8 +8,9 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import analysis, audio, documents, emails, glossary, health, jobs, meetings, projects, settings as settings_api
+from app.api import analysis, audio, auth as auth_api, briefings, chat, decision_threads, findings as findings_api, documents, emails, glossary, governance, health, intelligence, jobs, knowledge, mail as mail_api, meetings, projects, reports, risks, workflows, settings as settings_api, tasks
 from app.config import get_settings
+from app.core.security import AuthMiddleware
 from app.db.session import init_db
 from app.logging_config import setup_logging
 
@@ -23,12 +24,19 @@ async def lifespan(_: FastAPI):
     for sub in ("audio/original", "audio/processed", "transcripts", "minutes", "exports"):
         (settings.storage_dir / sub).mkdir(parents=True, exist_ok=True)
     init_db()
+    from app.db.session import SessionLocal  # noqa: PLC0415
+    from app.services.chat import store as chat_store  # noqa: PLC0415
+
+    with SessionLocal() as db:
+        if n := chat_store.fail_interrupted(db):
+            log.warning("Marked %d unfinished chat answer(s) as FAILED", n)
     log.info("Backend started (env=%s, llm=%s)", settings.app_env, settings.llm_model)
     yield
     log.info("Backend stopped")
 
 
 app = FastAPI(title="Personal AI Work Assistant", version="0.1.0", lifespan=lifespan)
+app.add_middleware(AuthMiddleware)  # PHASE C: session required for /api (added first → runs after CORS)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -36,5 +44,5 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-for r in (health.router, meetings.router, audio.router, analysis.router, jobs.router, settings_api.router, documents.router, emails.router, glossary.router, projects.router):
+for r in (health.router, meetings.router, audio.router, analysis.router, jobs.router, settings_api.router, documents.router, emails.router, glossary.router, projects.router, auth_api.router, governance.router, tasks.router, knowledge.router, chat.router, reports.router, mail_api.router, workflows.router, briefings.router, findings_api.router, decision_threads.router, risks.router, intelligence.router):
     app.include_router(r)

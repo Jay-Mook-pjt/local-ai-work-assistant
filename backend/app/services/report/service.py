@@ -1,0 +1,179 @@
+"""Report lifecycle. Nothing is overwritten: drafts, edits and restores each add a version.
+
+FINAL reports are read-only until the user reopens them. A new AI draft never silently replaces a
+user's edit: regenerating over an edited version needs confirm=True (the edit stays in history).
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.models import Meeting, Project, Report, ReportVersion, utcnow
+from app.services import background_jobs
+from app.services.report import ReportError
+from app.services.report.generate import JOB_KIND
+from app.services.report.kinds import KINDS, default_period
+
+MAX_BODY = 20000
+
+
+def get(db: Session, report_id: str) -> Report:
+    r = db.get(Report, report_id)
+    if r is None:
+        raise ReportError("보고서를 찾을 수 없습니다.", 404)
+    return r
+
+
+def version(db: Session, r: Report, n: int | None = None) -> ReportVersion | None:
+    n = r.current_version if n is None else n
+    return db.scalar(select(ReportVersion).where(ReportVersion.report_id == r.id, ReportVersion.version == n)) if n else None
+
+
+def versions(db: Session, r: Report) -> list[ReportVersion]:
+    return list(db.scalars(select(ReportVersion).where(ReportVersion.report_id == r.id).order_by(ReportVersion.version.desc())))
+
+
+def add_version(db: Session, r: Report, content: dict, sources: list, notes: list | None, origin: str, by: str, *, note: str | None,
+                llm_model: str | None = None) -> ReportVersion:
+    n = (db.scalar(select(func.max(ReportVersion.version)).where(ReportVersion.report_id == r.id)) or 0) + 1
+    v = ReportVersion(report_id=r.id, version=n, content=content, sources=sources, notes=notes or None, origin=origin, created_by=by,
+                      note=(note or "").strip()[:1000] or None, llm_model=llm_model)
+    db.add(v)
+    r.current_version, r.updated_at = n, utcnow()
+    db.commit()
+    return v
+
+
+def _enqueue(db: Session, r: Report, by: str) -> None:
+    try:
+        background_jobs.enqueue(db, JOB_KIND, payload={"report_id": r.id}, project_id=r.project_id, target_type="report", target_id=r.id,
+                                dedupe_key=f"report:{r.id}", created_by=by)
+    except background_jobs.DuplicateJobError as exc:
+        raise ReportError("이 보고서의 초안을 이미 만드는 중입니다.", 409) from exc
+    r.generation, r.generation_message = "PENDING", "초안 작성 대기 중"
+    db.commit()
+
+
+def create(db: Session, *, kind: str, by: str, project_id: str | None = None, project_ids: list[str] | None = None, meeting_id: str | None = None,
+           topic: str | None = None, assignee: str | None = None, period_start: date | None = None, period_end: date | None = None,
+           title: str | None = None, today: date | None = None) -> Report:
+    if kind not in KINDS:
+        raise ReportError("알 수 없는 보고서 종류입니다.", 422)
+    k = KINDS[kind]
+    today = today or date.today()
+    if period_start and period_end and period_start > period_end:
+        raise ReportError("시작일이 종료일보다 늦습니다.", 422)
+    if not period_start and not period_end:
+        period_start, period_end = default_period(kind, today)
+    names: list[str] = []
+    if k.scope == "MEETING":
+        m = db.get(Meeting, meeting_id) if meeting_id else None
+        if m is None:
+            raise ReportError("회의 결과 보고서는 대상 회의를 선택해야 합니다.", 422)
+        project_id, project_ids, period_start, period_end = m.project_id, None, m.meeting_date, m.meeting_date
+        names = [m.title]
+    else:
+        for pid in [project_id] if project_id else (project_ids or []):
+            p = db.get(Project, pid)
+            if p is None:
+                raise ReportError("프로젝트를 찾을 수 없습니다.", 404)
+            names.append(p.name)
+        if k.scope == "SINGLE" and not project_id:
+            raise ReportError(f"{k.label}는 프로젝트를 하나 선택해야 합니다.", 422)
+        if project_ids and len(project_ids) == 1:
+            project_id, project_ids = project_ids[0], None
+    if k.needs_topic and not (topic or "").strip():
+        raise ReportError("기술 검토 보고서는 검토 주제를 입력해야 합니다.", 422)
+    if not title:
+        scope = names[0] if len(names) == 1 else (f"{names[0]} 외 {len(names) - 1}개" if names else "전체 프로젝트")
+        when = f" ({period_start} ~ {period_end})" if period_start and k.scope != "MEETING" else ""
+        title = f"{k.label} — {scope}{when}" + (f" — {topic.strip()}" if topic and topic.strip() else "")
+    r = Report(kind=kind, title=title.strip()[:300], project_id=project_id, project_ids=project_ids or None, meeting_id=meeting_id if k.scope == "MEETING" else None,
+               topic=(topic or "").strip()[:300] or None, assignee=(assignee or "").strip()[:200] or None, period_start=period_start, period_end=period_end,
+               created_by=by)
+    db.add(r)
+    db.commit()
+    _enqueue(db, r, by)
+    return r
+
+
+def _editable(r: Report) -> None:
+    if r.status == "FINAL":
+        raise ReportError("확정된 보고서는 수정할 수 없습니다. 확정을 해제한 뒤 수정하세요.", 409)
+
+
+def edit(db: Session, r: Report, *, sections: list[dict], title: str | None, note: str | None, base_version: int, by: str) -> ReportVersion:
+    _editable(r)
+    if base_version != r.current_version:
+        raise ReportError(f"그 사이에 새 버전(v{r.current_version})이 생겼습니다. 새로고침한 뒤 다시 수정하세요.", 409)
+    cur = version(db, r)
+    if cur is None:
+        raise ReportError("아직 초안이 없습니다.", 409)
+    old = {s["key"]: s for s in cur.content.get("sections", [])}
+    if {s["key"] for s in sections} != set(old):
+        raise ReportError("섹션 구성이 맞지 않습니다.", 422)
+    new_sections = []
+    for s in sections:
+        body = (s.get("body") or "").strip()
+        if len(body) > MAX_BODY:
+            raise ReportError("섹션 본문이 너무 깁니다.", 422)
+        new_sections.append({"key": s["key"], "title": (s.get("title") or old[s["key"]]["title"]).strip()[:200], "body": body})
+    new_title = (title or "").strip()[:300]
+    title_changed = bool(new_title) and new_title != r.title
+    if new_sections == cur.content.get("sections") and not title_changed:
+        raise ReportError("바뀐 내용이 없습니다.", 422)
+    if title_changed:
+        r.title = new_title
+    content = dict(cur.content) | {"sections": new_sections}
+    return add_version(db, r, content, cur.sources, None, "USER", by, note=note)
+
+
+def restore(db: Session, r: Report, n: int, by: str) -> ReportVersion:
+    _editable(r)
+    old = version(db, r, n)
+    if old is None:
+        raise ReportError("해당 버전을 찾을 수 없습니다.", 404)
+    return add_version(db, r, old.content, old.sources, old.notes, "RESTORE", by, note=f"v{n}으로 되돌림", llm_model=old.llm_model)
+
+
+def regenerate(db: Session, r: Report, by: str, confirm: bool) -> None:
+    _editable(r)
+    cur = version(db, r)
+    if cur is not None and cur.origin in ("USER", "RESTORE") and not confirm:
+        raise ReportError("현재 버전은 사용자가 수정한 내용입니다. 새 AI 초안은 새 버전으로 추가되며 수정본은 이력에 남습니다. 계속하려면 확인하세요.", 409)
+    _enqueue(db, r, by)
+
+
+def finalize(db: Session, r: Report) -> None:
+    if r.status == "FINAL":
+        raise ReportError("이미 확정된 보고서입니다.", 409)
+    if not r.current_version:
+        raise ReportError("초안이 없는 보고서는 확정할 수 없습니다.", 409)
+    if r.generation == "PENDING":
+        raise ReportError("초안을 만드는 중에는 확정할 수 없습니다.", 409)
+    r.status, r.finalized_at, r.updated_at = "FINAL", utcnow(), utcnow()
+    db.commit()
+
+
+def reopen(db: Session, r: Report) -> None:
+    if r.status != "FINAL":
+        raise ReportError("확정된 보고서가 아닙니다.", 409)
+    r.status, r.finalized_at, r.updated_at = "DRAFT", None, utcnow()
+    db.commit()
+
+
+def listing(db: Session, *, project: str | None = None, kind: str | None = None, status: str | None = None) -> list[Report]:
+    stmt = select(Report).order_by(Report.created_at.desc()).limit(500)
+    if kind:
+        stmt = stmt.where(Report.kind == kind)
+    if status:
+        stmt = stmt.where(Report.status == status)
+    rows = list(db.scalars(stmt))
+    if project == "none":  # several / all projects
+        rows = [r for r in rows if r.project_id is None]
+    elif project:  # its own reports + multi-project reports that list it
+        rows = [r for r in rows if r.project_id == project or project in (r.project_ids or [])]
+    return rows

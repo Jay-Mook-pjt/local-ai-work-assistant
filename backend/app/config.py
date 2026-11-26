@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     max_upload_mb: int = Field(default=500, gt=0)
+    # Work documents (PHASE F): PDF/DOCX/XLSX/PPTX/TXT/MD for search.
+    max_document_mb: int = Field(default=50, gt=0)
     allowed_audio_extensions: str = "mp3,wav,m4a,mp4"
 
     ollama_base_url: str = "http://127.0.0.1:11434"
@@ -40,6 +42,8 @@ class Settings(BaseSettings):
     llm_num_ctx: int = 16384
     llm_timeout_seconds: int = 900
     llm_keep_alive: str = "2m"
+    embedding_model: str = "bge-m3"  # PI-6: local Ollama embedding model (approved 2026-11-25)
+    embedding_timeout_seconds: float = 120
     # Never send meeting text to Ollama cloud models (":cloud"/"-cloud", remote_host).
     llm_allow_cloud: bool = False
     # Free the LLM's memory when a job finishes (next job starts with STT, not a resident LLM).
@@ -77,6 +81,7 @@ class Settings(BaseSettings):
     smtp_from_name: str = "AI 회의록 비서"
     smtp_timeout_seconds: int = 30
     email_max_recipients: int = 50
+    email_max_attachment_mb: int = Field(default=20, gt=0)  # total per mail (PHASE I)
 
     @field_validator("storage_dir", "log_dir", "models_dir")
     @classmethod

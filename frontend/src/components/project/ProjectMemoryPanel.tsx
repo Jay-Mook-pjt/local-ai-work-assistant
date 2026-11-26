@@ -16,6 +16,8 @@ const KIND_LABEL: Record<MemoryKind, string> = {
   TASK_STATUS: "이전 업무 상태 변경",
   DECISION_CHANGE: "이전 결정 변경",
   ISSUE_STATUS: "이전 이슈 상태 변경",
+  TASK_ASSIGNEE: "이전 업무 담당자 변경",
+  TASK_DUE: "이전 업무 마감일 변경",
 };
 const STATE_LABEL: Record<string, string> = {
   PENDING: "대기",
@@ -100,7 +102,9 @@ function ProposalRow({ p, busy, onAnswer }: { p: MemoryProposal; busy: boolean; 
   return (
     <li className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
       <div className="mb-1.5 flex flex-wrap items-center gap-2">
-        <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">AI 제안 · {KIND_LABEL[p.kind]}</Badge>
+        <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+          {p.kind === "TASK_ASSIGNEE" || p.kind === "TASK_DUE" ? "규칙 제안" : "AI 제안"} · {KIND_LABEL[p.kind]}
+        </Badge>
         {p.timestamp && p.timestamp !== "미확인" && <span className="muted font-mono text-xs">[{p.timestamp}]</span>}
       </div>
       {p.target && (
@@ -116,6 +120,24 @@ function ProposalRow({ p, busy, onAnswer }: { p: MemoryProposal; busy: boolean; 
           {p.target?.content} <span className="muted">·</span> <span className="line-through opacity-70">{STATE_LABEL[p.before ?? ""] ?? p.before}</span> →{" "}
           <span className="font-semibold">{STATE_LABEL[p.after ?? ""] ?? p.after}</span>
         </p>
+      ) : p.kind === "TASK_ASSIGNEE" || p.kind === "TASK_DUE" ? (
+        <div className="space-y-1 text-sm">
+          <p>
+            {p.target?.content} <span className="muted">·</span> <span className="muted text-xs">{p.kind === "TASK_ASSIGNEE" ? "담당자" : "마감일"} </span>
+            <span className="line-through opacity-70">{p.before ?? "없음"}</span> → <span className="font-semibold">{editing ? "" : p.content}</span>
+          </p>
+          {editing && (
+            <input
+              type={p.kind === "TASK_DUE" ? "date" : "text"}
+              className="field w-48 py-1 text-sm"
+              value={text}
+              maxLength={200}
+              onChange={(e) => setText(e.target.value)}
+              aria-label={p.kind === "TASK_ASSIGNEE" ? "변경할 담당자" : "변경할 마감일"}
+            />
+          )}
+          {p.kind === "TASK_DUE" && !editing && <p className="muted text-xs">회의에서 말한 날짜에 회의 연도를 붙였습니다. 연도가 다르면 &lsquo;수정 후 반영&rsquo;으로 고치세요.</p>}
+        </div>
       ) : p.kind === "DECISION_CHANGE" ? (
         <div className="space-y-1 text-sm">
           <p>

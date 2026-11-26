@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.models import Job, Meeting
+from app.models import Job, JobStep, Meeting
 from app.schemas.meeting import ACTIVE_JOB_STATUSES
 
 log = logging.getLogger(__name__)
@@ -87,3 +87,16 @@ def fail_interrupted(db: Session) -> int:
     for job in jobs:
         fail(db, job, "작업자가 처리 중에 중지되어 작업이 중단되었습니다. 다시 처리해 주세요.")
     return len(jobs)
+
+
+def start_step(db: Session, job: Job, name: str) -> JobStep:
+    """History of a meeting job's stages (PHASE C). Writes are best-effort: never fail the job."""
+    step = JobStep(job_id=job.id, name=name)
+    db.add(step)
+    db.commit()
+    return step
+
+
+def finish_step(db: Session, step: JobStep, error: str | None = None) -> None:
+    step.status, step.finished_at, step.error = ("FAILED" if error else "DONE"), datetime.now(UTC), (error or None) and error[:4000]
+    db.commit()

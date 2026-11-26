@@ -9,7 +9,9 @@ Kinds: DECISION → project_decisions · ISSUE → project_issues · SUMMARY →
 
 PHASE 8-6 change proposals (from the verified continuity analysis) touch EARLIER records:
 TASK_STATUS (an earlier task's status) · DECISION_CHANGE (an earlier confirmed decision) ·
-ISSUE_STATUS (an earlier confirmed issue). The target is re-checked at approval time: it
+ISSUE_STATUS (an earlier confirmed issue). PI-4 adds TASK_ASSIGNEE / TASK_DUE from the rule checks
+(app.intelligence.rules): their answers live on the continuity finding (APPLIED / REJECTED), not in
+minutes.continuity. The target is re-checked at approval time: it
 must belong to an earlier meeting of the same project. Answers are kept in
 minutes.continuity["answers"]; an accepted change also records a meeting relation.
 """
@@ -23,7 +25,10 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.review_agent import NEEDS_REVIEW, norm
-from app.models import ActionItem, Meeting, MeetingMinutes, MeetingRelation, ProjectDecision, ProjectIssue, ProjectMemory, utcnow
+from datetime import date
+
+from app.models import ActionItem, ContinuityFinding, Meeting, MeetingMinutes, MeetingRelation, ProjectDecision, ProjectIssue, ProjectMemory, utcnow
+from app.services import task as task_service
 from app.schemas.project import MemoryApplyIn, MemoryProposal, MemoryProposalsOut, MemoryRecord, SimilarRecord
 
 
@@ -144,6 +149,69 @@ def _change_proposals(db: Session, meeting: Meeting, cont: dict) -> list[MemoryP
     return out
 
 
+RULE_KINDS = ("TASK_ASSIGNEE", "TASK_DUE")
+
+
+def _rule_findings(db: Session, meeting: Meeting) -> list[ContinuityFinding]:
+    return list(db.scalars(select(ContinuityFinding).where(
+        ContinuityFinding.meeting_id == meeting.id, ContinuityFinding.origin == "RULE", ContinuityFinding.active.is_(True),
+        ContinuityFinding.review_status == "PROPOSED", ContinuityFinding.proposal_key.is_not(None), ContinuityFinding.target_type == "TASK",
+        ContinuityFinding.finding_type == "CHANGED", ContinuityFinding.aspect.in_(("ASSIGNEE", "SCHEDULE"))).order_by(ContinuityFinding.created_at)))
+
+
+def _rule_proposals(db: Session, meeting: Meeting) -> list[MemoryProposal]:
+    """PI-4: assignee / deadline-date changes the rule checks found → proposals on the EARLIER task."""
+    from app.intelligence import tracking  # noqa: PLC0415
+
+    out: list[MemoryProposal] = []
+    for f in _rule_findings(db, meeting):
+        row = db.get(ActionItem, f.target_ref or "")
+        other = _earlier_same_project(db, meeting, row.meeting_id if row else None)
+        if row is None or other is None or not task_service.is_open(row.status):
+            continue
+        cur = next((a for a in db.scalars(select(ActionItem).where(ActionItem.meeting_id == meeting.id)) if f.subject == a.task), None)
+        common = dict(key=f.proposal_key, evidence=f.evidence or "", timestamp=f.timestamp or "미확인", target=_target(other, row.id, row.task))
+        if f.aspect == "ASSIGNEE":
+            new = (cur.assignee if cur else f.after) or ""
+            if not new or new.strip() == (row.assignee or "").strip():
+                continue
+            out.append(MemoryProposal(kind="TASK_ASSIGNEE", content=new, before=row.assignee, after=new, editable=True, **common))
+        else:
+            due = tracking.proposed_due(cur.deadline if cur else "", meeting.meeting_date)
+            if due is None or row.due_date == due:
+                continue
+            out.append(MemoryProposal(kind="TASK_DUE", content=due.isoformat(), before=row.due_date.isoformat() if row.due_date else None,
+                                      after=due.isoformat(), editable=True, **common))
+    return out
+
+
+def _apply_rule_change(db: Session, meeting: Meeting, p: MemoryProposal, accepted: bool, content: str | None, *, by: str) -> None:
+    """Changes the EARLIER task's assignee / due date — only here, only after approval. The answer is kept on the finding."""
+    assert p.target is not None
+    f = db.scalar(select(ContinuityFinding).where(ContinuityFinding.meeting_id == meeting.id, ContinuityFinding.proposal_key == p.key,
+                                                  ContinuityFinding.origin == "RULE"))
+    if accepted:
+        row = db.get(ActionItem, p.target.record_id)
+        if row is None or _earlier_same_project(db, meeting, row.meeting_id) is None:
+            raise MemoryServiceError("대상 업무를 찾을 수 없거나 이 프로젝트의 이전 회의 업무가 아닙니다.", 409)
+        value = (content or "").strip() or p.content
+        evidence = f"{meeting.meeting_date.isoformat()} 「{meeting.title}」 {p.timestamp} \"{p.evidence}\""
+        if p.kind == "TASK_ASSIGNEE":
+            if len(value) > 200:
+                raise MemoryServiceError("담당자 이름이 너무 깁니다.", 422)
+            task_service.apply_changes(db, row, {"assignee": value}, by=by, source="APPROVAL", evidence=evidence)
+            _relate(db, meeting, row.meeting_id, "PROGRESS_UPDATE", f"업무 '{row.task}' 담당자 {p.before} → {value}")
+        else:
+            try:
+                due = date.fromisoformat(value)
+            except ValueError as exc:
+                raise MemoryServiceError("마감일은 YYYY-MM-DD 형식이어야 합니다.", 422) from exc
+            task_service.apply_changes(db, row, {"due_date": due}, by=by, source="APPROVAL", evidence=evidence)
+            _relate(db, meeting, row.meeting_id, "PROGRESS_UPDATE", f"업무 '{row.task}' 마감일 {p.before or '없음'} → {due.isoformat()}")
+    if f is not None:
+        f.review_status, f.updated_at = ("APPLIED" if accepted else "REJECTED"), utcnow()
+
+
 def _relate(db: Session, meeting: Meeting, other_id: str, relation_type: str, description: str) -> None:
     exists = db.scalar(select(MeetingRelation.id).where(
         MeetingRelation.source_meeting_id == other_id, MeetingRelation.target_meeting_id == meeting.id, MeetingRelation.relation_type == relation_type))
@@ -168,6 +236,7 @@ def proposals(db: Session, meeting: Meeting) -> MemoryProposalsOut:
             candidates.append(("SUMMARY", mn.meeting_summary.strip(), "", "미확인"))
         seen: set[str] = set()
         items += _change_proposals(db, meeting, mn.continuity or {})
+        items += _rule_proposals(db, meeting)
         for kind, content, evidence, ts in candidates:
             k = _key(kind, content)
             if k in answered or k in seen:
@@ -182,7 +251,7 @@ def proposals(db: Session, meeting: Meeting) -> MemoryProposalsOut:
     return MemoryProposalsOut(meeting_id=meeting.id, project_id=meeting.project_id, has_minutes=mn is not None, proposals=items, confirmed=confirmed)
 
 
-def apply(db: Session, meeting: Meeting, body: MemoryApplyIn) -> MemoryProposalsOut:
+def apply(db: Session, meeting: Meeting, body: MemoryApplyIn, *, by: str = "user") -> MemoryProposalsOut:
     """Accept (optionally edited) or reject proposals by key. Unknown keys = stale screen → 409."""
     _require_project(meeting)
     current = {p.key: p for p in proposals(db, meeting).proposals}
@@ -193,8 +262,11 @@ def apply(db: Session, meeting: Meeting, body: MemoryApplyIn) -> MemoryProposals
     for item in body.items:
         p = current[item.key]
         accepted = item.action == "accept"
+        if p.kind in RULE_KINDS:
+            _apply_rule_change(db, meeting, p, accepted, item.content, by=by)
+            continue
         if p.kind in ("TASK_STATUS", "DECISION_CHANGE", "ISSUE_STATUS"):
-            _apply_change(db, meeting, mn, p, accepted, item.content)
+            _apply_change(db, meeting, mn, p, accepted, item.content, by=by)
             continue
         status = "CONFIRMED" if accepted else "REJECTED"
         content = (item.content or "").strip() if accepted and item.content and item.content.strip() else p.content
@@ -207,10 +279,17 @@ def apply(db: Session, meeting: Meeting, body: MemoryApplyIn) -> MemoryProposals
         else:
             db.add(ProjectMemory(**common, source_meeting_id=meeting.id, memory_type="SUMMARY", memory_content=content, importance=3))
     db.commit()
+    _sync_findings(db, meeting)
     return proposals(db, meeting)
 
 
-def _apply_change(db: Session, meeting: Meeting, mn: MeetingMinutes, p: MemoryProposal, accepted: bool, content: str | None) -> None:
+def _sync_findings(db: Session, meeting: Meeting) -> None:
+    from app.intelligence import findings  # noqa: PLC0415 - keeps approval states of the normalised rows current
+
+    findings.sync_safely(db, meeting)
+
+
+def _apply_change(db: Session, meeting: Meeting, mn: MeetingMinutes, p: MemoryProposal, accepted: bool, content: str | None, *, by: str = "user") -> None:
     """Changes an EARLIER record — only here, only after the user approved it."""
     assert p.target is not None
     if accepted:
@@ -218,7 +297,8 @@ def _apply_change(db: Session, meeting: Meeting, mn: MeetingMinutes, p: MemoryPr
             row = db.get(ActionItem, p.target.record_id)
             if row is None or _earlier_same_project(db, meeting, row.meeting_id) is None:
                 raise MemoryServiceError("대상 업무를 찾을 수 없거나 이 프로젝트의 이전 회의 업무가 아닙니다.", 409)
-            row.status, row.updated_at = p.after, utcnow()
+            task_service.apply_changes(db, row, {"status": p.after}, by=by, source="APPROVAL",
+                                       evidence=f"{meeting.meeting_date.isoformat()} 「{meeting.title}」 {p.timestamp} \"{p.evidence}\"")
             _relate(db, meeting, row.meeting_id, "PROGRESS_UPDATE", f"업무 '{row.task}' 상태 {p.before} → {p.after}")
         elif p.kind == "DECISION_CHANGE":
             row = db.get(ProjectDecision, p.target.record_id)
@@ -260,5 +340,6 @@ def revoke(db: Session, meeting: Meeting, record_id: str) -> MemoryProposalsOut:
                     mn.continuity = cont
             db.delete(r)
             db.commit()
+            _sync_findings(db, meeting)
             return proposals(db, meeting)
     raise MemoryServiceError("이 회의에서 확정한 프로젝트 기록을 찾을 수 없습니다.", 404)

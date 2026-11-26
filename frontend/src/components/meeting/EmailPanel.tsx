@@ -1,5 +1,7 @@
 "use client";
 
+import { ContactPicker } from "@/components/mail/ContactPicker";
+import { addAddress } from "@/lib/mail";
 import { useState } from "react";
 import { Icon } from "@/components/common/Icon";
 import { Alert, Badge, Button, Card, ConfirmDialog, EmptyState, Field, Loading } from "@/components/common/ui";
@@ -216,9 +218,11 @@ export function EmailPanel({
             <div className="space-y-4">
               <Field label="받는 사람" required htmlFor="to" hint="쉼표로 여러 명 입력" error={toList.invalid.length ? `잘못된 주소: ${toList.invalid.join(", ")}` : undefined}>
                 <input id="to" className="field" value={to} onChange={(e) => setTo(e.target.value)} placeholder="name@company.com" autoComplete="off" />
+                <ContactPicker projectId={meeting.project_id} onPick={(e) => setTo(addAddress(to, e))} />
               </Field>
               <Field label="참조 (CC)" htmlFor="cc" error={ccList.invalid.length ? `잘못된 주소: ${ccList.invalid.join(", ")}` : undefined}>
                 <input id="cc" className="field" value={cc} onChange={(e) => setCc(e.target.value)} autoComplete="off" />
+                <ContactPicker projectId={meeting.project_id} onPick={(e) => setCc(addAddress(cc, e))} label="연락처에서 참조 추가" />
               </Field>
               <Field label="제목" required htmlFor="subject">
                 <input id="subject" className="field" value={subj} onChange={(e) => setSubject(e.target.value)} maxLength={300} />

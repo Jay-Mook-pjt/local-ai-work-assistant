@@ -1,0 +1,65 @@
+import type { ChatSource, SourceLink } from "@/types/chat";
+
+export type Segment = { kind: "text"; text: string } | { kind: "bold"; text: string } | { kind: "ref"; ref: string } | { kind: "unbacked"; text: string };
+
+const TOKEN = /(\*\*[^*\n]+\*\*|\[S\d+\]|\(근거 없음\))/g;
+
+/** One answer line → plain text, **bold**, [S#] citation chips and the "(근거 없음)" marker. Never HTML. */
+export function parseLine(line: string): Segment[] {
+  return line
+    .split(TOKEN)
+    .filter((p) => p !== "")
+    .map((p): Segment => {
+      if (/^\[S\d+\]$/.test(p)) return { kind: "ref", ref: p.slice(1, -1) };
+      if (p === "(근거 없음)") return { kind: "unbacked", text: p };
+      if (/^\*\*[^*]+\*\*$/.test(p)) return { kind: "bold", text: p.slice(2, -2) };
+      return { kind: "text", text: p };
+    });
+}
+
+/** Where a record opens: meeting (transcript time), its meeting for a task, the document at its passage, the project. */
+export function sourceHref(link: SourceLink): string | null {
+  if (!("type" in link)) return null;
+  switch (link.type) {
+    case "meeting":
+      return `/meetings/${encodeURIComponent(link.meeting_id)}${link.ts && /^\d{2}:\d{2}:\d{2}$/.test(link.ts) ? `?ts=${link.ts}` : ""}`;
+    case "task":
+      return `/meetings/${encodeURIComponent(link.meeting_id)}`;
+    case "document":
+      return `/documents?doc=${encodeURIComponent(link.document_id)}&chunk=${encodeURIComponent(link.chunk_id)}`;
+    case "project":
+      return `/projects/${encodeURIComponent(link.project_id)}`;
+    default:
+      return null;
+  }
+}
+
+export const KIND_LABEL: Record<string, string> = {
+  MEETING: "회의",
+  MEETING_RECORD: "회의 기록",
+  TASK: "업무",
+  DECISION: "결정",
+  ISSUE: "이슈",
+  CHANGE: "변경 이력",
+  DOCUMENT: "문서",
+  PROJECT: "프로젝트",
+  FINDING: "연속성 분석",
+};
+
+/** Cited records first (in citation order), then the rest. */
+export function orderSources(sources: ChatSource[], content: string): ChatSource[] {
+  const order = [...content.matchAll(/\[(S\d+)\]/g)].map((m) => m[1]);
+  const pos = (s: ChatSource) => {
+    const i = order.indexOf(s.ref);
+    return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+  };
+  return [...sources].sort((a, b) => pos(a) - pos(b) || Number(a.ref.slice(1)) - Number(b.ref.slice(1)));
+}
+
+export const EXAMPLE_QUESTIONS = [
+  "아직 완료되지 않은 업무는 무엇인가?",
+  "지난 회의에서 결정한 사항은?",
+  "최근 이슈를 정리해줘",
+  "최근 변경된 일정이 있어?",
+  "이번 주 주간업무보고 초안을 작성해줘",
+];

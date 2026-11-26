@@ -16,6 +16,16 @@ PROMPT_VERSIONS = {
     "system_history": "v2",
     "single_history": "v2",
     "merge_history": "v2",
+    # PHASE G: personal AI chat
+    "chat_system": "v1",
+    # PHASE H: report drafts
+    "report_system": "v1",
+    # PHASE I: optional opening summary of a mail
+    "email_summary": "v1",
+    # Project Intelligence PI-2: meeting briefing (questions / suggested agenda)
+    "briefing_system": "v1", "decision_certainty": "v1",
+    # PI-7: summary sentences of the risk signals (no predictions)
+    "risk_summary": "v1",
 }
 
 

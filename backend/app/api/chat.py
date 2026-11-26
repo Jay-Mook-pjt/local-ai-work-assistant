@@ -1,0 +1,98 @@
+"""Personal AI chat API (PHASE G). Sessions are private to the logged-in user."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Path, Request, Response, status
+from sqlalchemy import select
+
+from app.api.deps import DB
+from app.core.security import audit_request, current_user
+from app.db.session import SessionLocal
+from app.models import ChatSession, Project
+from app.schemas.chat import AskIn, AskOut, ChatMessageOut, ChatSessionDetail, ChatSessionIn, ChatSessionOut, ChatSessionUpdate
+from app.services.chat import store
+
+router = APIRouter(prefix="/api/chat", tags=["chat"])
+Id = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
+
+
+def _uid(request: Request) -> str:
+    u = current_user(request)
+    if u is None:  # the auth middleware already refuses anonymous requests
+        raise HTTPException(401, "로그인이 필요합니다.")
+    return u.id
+
+
+def _err(exc: store.ChatError) -> HTTPException:
+    return HTTPException(exc.status_code, str(exc))
+
+
+def _out(db: DB, sessions: list[ChatSession], model=ChatSessionOut) -> list:
+    pids = {s.project_id for s in sessions if s.project_id}
+    names = dict(db.execute(select(Project.id, Project.name).where(Project.id.in_(pids))).all()) if pids else {}
+    out = []
+    for s in sessions:
+        o = model.model_validate(s)
+        o.project_name = names.get(s.project_id)
+        out.append(o)
+    return out
+
+
+def _load(db: DB, request: Request, session_id: str) -> ChatSession:
+    try:
+        return store.get_session(db, session_id, _uid(request))
+    except store.ChatError as exc:
+        raise _err(exc) from exc
+
+
+@router.post("/sessions", response_model=ChatSessionOut, status_code=status.HTTP_201_CREATED)
+def create_session(body: ChatSessionIn, db: DB, request: Request) -> ChatSessionOut:
+    try:
+        return _out(db, [store.create_session(db, _uid(request), body.project_id, body.title)])[0]
+    except store.ChatError as exc:
+        raise _err(exc) from exc
+
+
+@router.get("/sessions", response_model=list[ChatSessionOut])
+def list_sessions(db: DB, request: Request) -> list[ChatSessionOut]:
+    return _out(db, store.list_sessions(db, _uid(request)))
+
+
+@router.get("/sessions/{session_id}", response_model=ChatSessionDetail)
+def get_session(session_id: Id, db: DB, request: Request) -> ChatSessionDetail:
+    s = _load(db, request, session_id)
+    out = _out(db, [s], ChatSessionDetail)[0]
+    out.messages = [ChatMessageOut.model_validate(m) for m in store.messages(db, s.id)]
+    return out
+
+
+@router.patch("/sessions/{session_id}", response_model=ChatSessionOut)
+def update_session(session_id: Id, body: ChatSessionUpdate, db: DB, request: Request) -> ChatSessionOut:
+    s = _load(db, request, session_id)
+    try:
+        store.update_session(db, s, title=body.title, project_id=body.project_id, fields=body.model_fields_set)
+    except store.ChatError as exc:
+        raise _err(exc) from exc
+    return _out(db, [s])[0]
+
+
+@router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_session(session_id: Id, db: DB, request: Request) -> Response:
+    s = _load(db, request, session_id)
+    title = s.title
+    db.delete(s)
+    db.commit()
+    audit_request(db, request, "DELETE", target_type="chat_session", target_id=session_id, detail={"title": title})
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/sessions/{session_id}/messages", response_model=AskOut, status_code=status.HTTP_202_ACCEPTED)
+def ask(session_id: Id, body: AskIn, db: DB, request: Request, background: BackgroundTasks) -> AskOut:
+    """Saves the question and starts the answer; poll GET /sessions/{id} until it is no longer PENDING."""
+    s = _load(db, request, session_id)
+    try:
+        q, a = store.ask(db, s, body.content)
+    except store.ChatError as exc:
+        raise _err(exc) from exc
+    background.add_task(store.run, SessionLocal, a.id)
+    return AskOut(question=ChatMessageOut.model_validate(q), answer=ChatMessageOut.model_validate(a))

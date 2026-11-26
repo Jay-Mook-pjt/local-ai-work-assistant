@@ -23,6 +23,7 @@ from app.schemas.meeting import (
 )
 from app.agents import continuity_agent
 from app.services import storage
+from app.services import task as task_service
 
 log = logging.getLogger(__name__)
 
@@ -161,6 +162,7 @@ def save_minutes(
     review_notes: list[str] | None = None,
     historical_context: dict | None = None,
     continuity: dict | None = None,
+    changed_by: str = "user",
 ) -> MinutesOut:
     """Replace the minutes and action items. Existing action item ids are kept."""
     meeting = get_meeting(db, meeting_id)
@@ -189,6 +191,9 @@ def save_minutes(
         if row is None:
             row = ActionItem(meeting_id=meeting_id)
             db.add(row)
+        elif edited:  # a user edit of an existing task: keep its change history (PHASE E)
+            for f in ("task", "assignee", "deadline", "status"):
+                task_service.record_change(db, row, f, getattr(row, f), getattr(item, f), by=changed_by, source="MINUTES_EDIT")
         values = item.model_dump(exclude={"id"})
         for k, v in values.items():
             setattr(row, k, v)
@@ -203,11 +208,11 @@ def save_minutes(
     return minutes_out(db, meeting_id)  # type: ignore[return-value]
 
 
-def update_action_status(db: Session, meeting_id: str, item_id: str, status: str) -> ActionItem:
+def update_action_status(db: Session, meeting_id: str, item_id: str, status: str, *, changed_by: str = "user") -> ActionItem:
     row = db.scalar(select(ActionItem).where(ActionItem.id == item_id, ActionItem.meeting_id == meeting_id))
     if row is None:
         raise NotFoundError("후속 업무를 찾을 수 없습니다.")
-    row.status = status
+    task_service.apply_changes(db, row, {"status": status}, by=changed_by, source="MEETING_SCREEN")
     db.commit()
     return row
 

@@ -309,6 +309,58 @@ export interface DashboardSummary {
   active_jobs: (Job & { meeting_title: string })[];
   recent_documents: (DocumentInfo & { meeting_title: string })[];
   recent_action_items: ActionItemWithMeeting[];
+  /** PHASE K additions (projects, week, overdue, decisions, issues, reports, per-project progress) */
+  overview?: DashboardOverview;
+}
+
+export interface DashboardOverview {
+  today: string;
+  projects: { total: number; in_progress: number; by_status: Record<string, number> };
+  week: { start: string; end: string; meetings: number; tasks_raised: number; tasks_completed: number; tasks_due: number; decisions: number };
+  this_week_meetings: { id: string; title: string; meeting_date: string; status: string; project_id: string | null; project_name: string | null }[];
+  open_tasks: number;
+  overdue_tasks: number;
+  overdue: {
+    id: string;
+    task: string;
+    assignee: string;
+    display_status: string;
+    due_date: string | null;
+    deadline: string;
+    is_overdue: boolean;
+    meeting_id: string;
+    meeting_title: string;
+    project_name: string | null;
+  }[];
+  recent_decisions: { content: string; kind: string; status: string; meeting_id: string | null; meeting_title: string | null; meeting_date: string | null; project_name: string | null }[];
+  key_issues: {
+    content: string;
+    kind: string;
+    severity: string | null;
+    status: string;
+    meeting_id: string | null;
+    meeting_title: string | null;
+    meeting_date: string | null;
+    project_name: string | null;
+  }[];
+  recent_reports: { id: string; title: string; kind_label: string; status: string; generation: string; current_version: number; updated_at: string; project_name: string | null }[];
+  project_progress: ProjectProgress[];
+  pending: { workflow_steps: number; draft_reports: number; failed_workflows: number };
+}
+
+export interface ProjectProgress {
+  id: string;
+  name: string;
+  project_code: string;
+  status: string;
+  tasks_total: number;
+  tasks_done: number;
+  tasks_in_progress: number;
+  tasks_todo: number;
+  tasks_overdue: number;
+  open_issues: number;
+  meetings: number;
+  last_meeting_date: string | null;
 }
 
 export interface AppSettings {

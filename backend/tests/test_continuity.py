@@ -178,6 +178,9 @@ def test_change_proposals_apply_only_after_approval(client, media_dir, world, ll
     assert not {done["key"], dec["key"], iss["key"]} & left  # answered → not proposed again
     db.expire_all()
     assert db.get(ActionItem, world["tasks"]["약관 원본 텍스트 수급"]).status == "COMPLETED"
+    hist = client.get(f"/api/tasks/{world['tasks']['약관 원본 텍스트 수급']}/history").json()
+    assert [(h["field"], h["old_value"], h["new_value"], h["source"], h["changed_by"]) for h in hist] == [("status", "PENDING", "COMPLETED", "APPROVAL", "tester")]
+    assert "약관 원본 텍스트는 어제 받아서 반영 완료했습니다" in hist[0]["evidence"]  # the meeting sentence behind the approved change
     assert db.get(ActionItem, world["tasks"]["RPA 수행봇 스케줄 조정"]).status == "PENDING"  # not approved yet
     old = db.get(ProjectDecision, world["dec"])
     new = db.scalar(select(ProjectDecision).where(ProjectDecision.previous_decision_id == old.id))

@@ -1,7 +1,7 @@
 """Request/response schemas. Field names match frontend/src/types/meeting.ts."""
 
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Any, Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
@@ -291,6 +291,8 @@ class DashboardOut(BaseModel):
     active_jobs: list[ActiveJobOut]
     recent_documents: list[RecentDocumentOut]
     recent_action_items: list[ActionItemWithMeeting]
+    # PHASE K: projects, week, overdue, decisions, issues, reports, per-project progress (app.services.dashboard)
+    overview: Any | None = None
 
 
 # ---- Settings -----------------------------------------------------------------

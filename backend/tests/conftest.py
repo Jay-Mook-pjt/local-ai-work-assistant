@@ -36,15 +36,42 @@ def clean_state():
 
     Base.metadata.drop_all(engine)
     init_db()
+    with engine.begin() as conn:  # FTS5 virtual table is created by a migration, not by the ORM metadata
+        conn.exec_driver_sql("DELETE FROM chunks_fts")
     storage = get_settings().storage_dir
     shutil.rmtree(storage, ignore_errors=True)
     storage.mkdir(parents=True)
     yield
 
 
+TEST_USER, TEST_PASSWORD = "tester", "test-password-1"
+
+
+def login(c: TestClient, username: str = TEST_USER, password: str = TEST_PASSWORD) -> None:
+    r = c.post("/api/auth/login", json={"username": username, "password": password})
+    assert r.status_code == 200, r.text
+
+
 @pytest.fixture
 def client():
-    with TestClient(app) as c:
+    """Authenticated client (PHASE C): a test user, logged in, sending the CSRF header."""
+    from app.core import auth  # noqa: PLC0415
+
+    auth.reset_throttle()
+    with SessionLocal() as db:
+        auth.create_user(db, TEST_USER, TEST_PASSWORD)
+    with TestClient(app, headers={"X-Requested-With": "lawa"}) as c:
+        login(c)
+        yield c
+
+
+@pytest.fixture
+def anon():
+    """Not logged in (but sends the CSRF header unless a test removes it)."""
+    from app.core import auth  # noqa: PLC0415
+
+    auth.reset_throttle()
+    with TestClient(app, headers={"X-Requested-With": "lawa"}) as c:
         yield c
 
 

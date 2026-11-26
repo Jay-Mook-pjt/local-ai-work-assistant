@@ -11,7 +11,7 @@ from datetime import date
 from sqlalchemy import String, case, cast, func, or_, select, update
 from sqlalchemy.orm import Session, selectinload
 
-from app.models import ActionItem, DocumentChunk, Meeting, MeetingMinutes, MeetingRelation, Project, ProjectDecision, ProjectIssue, ProjectMemory, Transcript
+from app.models import ActionItem, Document, DocumentChunk, KnowledgeDocument, Meeting, MeetingMinutes, MeetingRelation, Project, ProjectDecision, ProjectIssue, ProjectMemory, Transcript
 from app.schemas.meeting import UNKNOWN
 from app.schemas.project import (
     CLOSED_TASK_STATUSES,
@@ -23,13 +23,16 @@ from app.schemas.project import (
     ProjectDecisionOut,
     ProjectDecisionsOut,
     ProjectDeletePreview,
+    ProjectExportOut,
     ProjectIn,
     ProjectIssueOut,
     ProjectIssuesOut,
+    ProjectMemoryOut,
     ProjectOut,
     RecordedDecision,
     RecordedIssue,
 )
+from app.services.knowledge import index as knowledge_index
 from app.services.meeting_service import _like
 
 log = logging.getLogger(__name__)
@@ -146,6 +149,7 @@ def delete_preview(db: Session, project_id: str) -> ProjectDeletePreview:
         issues_deleted=count(ProjectIssue, ProjectIssue.project_id),
         relations_deleted=count(MeetingRelation, MeetingRelation.project_id),
         memories_deleted=count(ProjectMemory, ProjectMemory.project_id),
+        documents_unlinked=count(KnowledgeDocument, KnowledgeDocument.project_id),
         confirm_with=p.project_code,
     )
 
@@ -153,7 +157,7 @@ def delete_preview(db: Session, project_id: str) -> ProjectDeletePreview:
 def delete(db: Session, project_id: str, confirm_code: str | None) -> int:
     """Deletes the project after the user re-typed its code. Returns how many meetings were unlinked.
 
-    Meetings, transcripts, minutes, action items and documents are kept (project_id → NULL).
+    Meetings, transcripts, minutes, action items, documents and uploaded work documents are kept (project_id → NULL).
     Project-level records (decisions, issues, relations, memory, search chunks) are removed.
     """
     p = get(db, project_id)
@@ -161,6 +165,7 @@ def delete(db: Session, project_id: str, confirm_code: str | None) -> int:
         raise ProjectError("삭제하려면 프로젝트 코드를 정확히 입력하세요. 회의록은 삭제되지 않고 프로젝트 연결만 해제됩니다.", 409)
     unlinked = db.execute(update(Meeting).where(Meeting.project_id == p.id).values(project_id=None)).rowcount
     db.execute(update(ActionItem).where(ActionItem.project_id == p.id).values(project_id=None))
+    knowledge_index.unlink_project(db, p.id)  # work documents are kept, only unlinked (PHASE F)
     for model in (DocumentChunk, ProjectMemory, MeetingRelation, ProjectIssue, ProjectDecision):
         db.query(model).filter(model.project_id == p.id).delete(synchronize_session=False)
     db.delete(p)
@@ -304,3 +309,27 @@ def meeting_history_context(db: Session, meeting: Meeting) -> HistoryContextOut 
         meeting_date=meeting.meeting_date, exclude_meeting_id=meeting.id,
     )
     return history_context(db, meeting.project_id, body, transcript_text=tr)
+
+
+
+def exports(db: Session, project_id: str) -> list[ProjectExportOut]:
+    """Generated minutes documents of this project's meetings (PHASE D Documents tab)."""
+    get(db, project_id)
+    rows = db.execute(
+        select(Document, Meeting.title, Meeting.meeting_date)
+        .join(Meeting, Meeting.id == Document.meeting_id)
+        .where(Meeting.project_id == project_id)
+        .order_by(Document.created_at.desc())
+    )
+    return [ProjectExportOut(id=d.id, filename=d.filename, size_bytes=d.size_bytes, created_at=d.created_at, meeting_id=d.meeting_id,
+                             meeting_title=t, meeting_date=md) for d, t, md in rows]
+
+
+
+def memories_out(db: Session, project_id: str) -> list[ProjectMemoryOut]:
+    """Confirmed memory with the title/date of the meeting each entry came from."""
+    out = []
+    for m in memories(db, project_id):
+        src = db.get(Meeting, m.source_meeting_id) if m.source_meeting_id else None
+        out.append(ProjectMemoryOut.model_validate(m).model_copy(update={"meeting_title": src.title if src else None, "meeting_date": src.meeting_date if src else None}))
+    return out

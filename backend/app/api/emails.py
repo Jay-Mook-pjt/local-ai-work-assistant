@@ -1,7 +1,8 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
 from app.api.deps import DB, MeetingDep
+from app.core.security import audit_request
 from app.config import get_settings
 from app.schemas.meeting import EmailHistoryOut
 from app.services import email_service, meeting_service
@@ -76,7 +77,7 @@ def preview(meeting: MeetingDep, body: EmailRequest, db: DB) -> EmailPreviewOut:
 
 
 @router.post("/meetings/{id}/email/send", response_model=EmailHistoryOut)
-def send(meeting: MeetingDep, body: EmailSendRequest, db: DB) -> EmailHistoryOut:
+def send(meeting: MeetingDep, body: EmailSendRequest, db: DB, request: Request) -> EmailHistoryOut:
     """Sends only with explicit confirmation of an unchanged preview (see email_service)."""
     if not body.confirm:
         raise HTTPException(400, "발송 확인이 필요합니다.")
@@ -84,7 +85,10 @@ def send(meeting: MeetingDep, body: EmailSendRequest, db: DB) -> EmailHistoryOut
         p = email_service.prepare(db, meeting, body.to, body.cc, body.subject, body.body, body.attach_docx)
         if p.content_hash != body.content_hash:
             raise email_service.EmailError("미리보기 이후 메일 내용이나 회의록이 바뀌었습니다. 다시 미리보기를 확인한 뒤 발송하세요.", 409)
-        return EmailHistoryOut.model_validate(email_service.send(db, meeting, p))
+        h = email_service.send(db, meeting, p)
+        audit_request(db, request, "SEND", target_type="meeting", target_id=meeting.id, project_id=meeting.project_id,
+                      detail={"to": body.to, "cc": body.cc, "subject": body.subject, "status": h.status, "attachment": h.attachment})
+        return EmailHistoryOut.model_validate(h)
     except email_service.EmailError as exc:
         _raise(exc)
         raise  # unreachable; keeps type checkers happy

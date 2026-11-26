@@ -1,12 +1,57 @@
 "use client";
 
-import { useState } from "react";
-import { Alert, Button, Card, Loading, PageHeader, cx } from "@/components/common/ui";
+import { useState, type FormEvent } from "react";
+import { Alert, Button, Card, Field, Loading, PageHeader, cx } from "@/components/common/ui";
 import { GlossaryCard } from "@/components/common/GlossaryCard";
+import { RiskThresholdsCard } from "@/components/intel/Risks";
 import { SystemStatus } from "@/components/common/SystemStatus";
 import { applyTheme, useThemePref, type ThemePref } from "@/components/layout/ThemeToggle";
 import { useAsync } from "@/hooks/useAsync";
+import { api } from "@/services/api";
 import { getSettings, testSmtpConnection, updateSettings } from "@/services/meetings";
+
+function PasswordCard() {
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (next.length < 8) return setError("새 비밀번호는 8자 이상이어야 합니다.");
+    if (next !== confirm) return setError("새 비밀번호 확인이 일치하지 않습니다.");
+    setBusy(true);
+    try {
+      await api.changePassword(current, next);
+      // every session is signed out on a password change → sign in again with the new one
+      window.location.replace("/login");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={submit} className="space-y-3" noValidate>
+      <Field label="현재 비밀번호" htmlFor="pw-cur">
+        <input id="pw-cur" type="password" className="field" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+      </Field>
+      <Field label="새 비밀번호" htmlFor="pw-new" hint="8자 이상">
+        <input id="pw-new" type="password" className="field" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+      </Field>
+      <Field label="새 비밀번호 확인" htmlFor="pw-new2">
+        <input id="pw-new2" type="password" className="field" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+      </Field>
+      {error && <Alert title={error} />}
+      <div className="flex items-center gap-3">
+        <Button type="submit" loading={busy} disabled={!current || !next || !confirm}>
+          비밀번호 변경
+        </Button>
+        <span className="muted text-xs">변경하면 모든 기기에서 로그아웃됩니다.</span>
+      </div>
+    </form>
+  );
+}
 
 function ModelCard() {
   const { data, error, loading, setData } = useAsync(getSettings, []);
@@ -138,6 +183,12 @@ export default function SettingsPage() {
           </div>
         </Card>
 
+        <div id="risk" className="scroll-mt-20 xl:col-span-2">
+          <Card title="위험 신호 기준">
+            <RiskThresholdsCard />
+          </Card>
+        </div>
+
         <Card title="프로젝트 용어집" className="xl:col-span-2">
           <GlossaryCard />
         </Card>
@@ -146,11 +197,16 @@ export default function SettingsPage() {
           <SmtpCard />
         </Card>
 
+        <Card title="계정 · 비밀번호">
+          <PasswordCard />
+        </Card>
+
         <Card title="보안 · 네트워크">
           <ul className="muted list-disc space-y-1.5 pl-5 text-sm">
             <li>외부 AI API를 사용하지 않으며, 음성과 텍스트는 이 Mac 안에서만 처리합니다.</li>
             <li>Ollama와 Backend는 127.0.0.1에서만 접속됩니다. 같은 LAN에서는 이 웹 화면(3000번 포트)만 접속할 수 있습니다.</li>
             <li>이메일은 미리보기 후 발송 버튼을 누르고 한 번 더 확인했을 때만 전송됩니다. 미리보기 이후 내용이 바뀌면 발송되지 않습니다.</li>
+            <li>모든 화면과 API는 로그인이 필요합니다. 로그인·발송·삭제·승인·설정 변경은 감사 기록에 남습니다.</li>
           </ul>
         </Card>
       </div>

@@ -12,6 +12,7 @@ Examples (from backend/):
 """
 
 import argparse
+import contextlib
 import json
 import re
 import shutil
@@ -154,6 +155,19 @@ class RunResult:
     peak_ollama_gb: float = 0
     min_free_pct: float = 100
     llm_calls: list[dict] = field(default_factory=list)
+
+
+@contextlib.contextmanager
+def client(timeout: float = 120):
+    """HTTP client for the running app (PHASE C: logged in, CSRF header).
+
+    Credentials come from E2E_USER / E2E_PASSWORD (scripts/offline/run-offline-test.sh creates
+    a throwaway user in its isolated database). Without them the app answers 401."""
+    with httpx.Client(base_url=API, timeout=timeout, headers={"X-Requested-With": "lawa"}) as c:
+        user, password = os.environ.get("E2E_USER"), os.environ.get("E2E_PASSWORD")
+        if user and password:
+            c.post("/api/auth/login", json={"username": user, "password": password}).raise_for_status()
+        yield c
 
 
 def wait_job(c: httpx.Client, job_id: str, timeout: float = 3600) -> tuple[dict, list[tuple[str, float]]]:
@@ -335,7 +349,7 @@ def cmd_run(args) -> int:
     audio, starts, script, synth_s = synthesize(sc, work)
     audio_s = _duration(audio)
     print(f"[{sc.name}] audio {fmt(audio_s)} ({audio.stat().st_size / 1e6:.1f} MB); running pipeline …", flush=True)
-    with httpx.Client(base_url=API, timeout=120) as c:
+    with client(120) as c:
         r = run_meeting(c, sc, audio, args.model)
         checks, metrics = grade(sc, r, starts, script)
         if not args.keep:
@@ -384,7 +398,7 @@ def cmd_recovery(args) -> int:
     audio, *_ = synthesize(sc, work)
     out: list[str] = ["## 오류 복구 시나리오"]
     checks: list[Check] = []
-    with httpx.Client(base_url=API, timeout=120) as c:
+    with client(120) as c:
         def new_meeting():
             m = c.post("/api/meetings", json={k: getattr(sc, k) for k in ("title", "meeting_date", "attendees", "purpose", "agenda", "instructions")}).json()
             with audio.open("rb") as f:
@@ -456,7 +470,7 @@ def cmd_persistence(args) -> int:
     """Data survives a full stop/start of all services; SQLite integrity check."""
     import sqlite3  # noqa: PLC0415
 
-    with httpx.Client(base_url=API, timeout=60) as c:
+    with client(60) as c:
         before = {m["id"]: m for m in c.get("/api/meetings").json()}
         detail_before = {mid: (c.get(f"/api/meetings/{mid}/minutes").json(), c.get(f"/api/meetings/{mid}/documents").json()) for mid in before}
     files_before = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "storage").rglob("*") if p.is_file())
@@ -469,7 +483,7 @@ def cmd_persistence(args) -> int:
         except httpx.HTTPError:
             pass
         time.sleep(1)
-    with httpx.Client(base_url=API, timeout=60) as c:
+    with client(60) as c:
         after = {m["id"]: m for m in c.get("/api/meetings").json()}
         detail_after = {mid: (c.get(f"/api/meetings/{mid}/minutes").json(), c.get(f"/api/meetings/{mid}/documents").json()) for mid in after}
     files_after = sorted(str(p.relative_to(ROOT)) for p in (ROOT / "storage").rglob("*") if p.is_file())

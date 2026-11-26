@@ -4,7 +4,7 @@
 # sandbox that blocks every outbound connection and DNS (loopback only), with an
 # isolated database/storage, then drives the app end to end.
 #
-# Usage: scripts/offline/run-offline-test.sh [check]      check = offline_check (default) | project_memory_e2e
+# Usage: scripts/offline/run-offline-test.sh [check]      check = offline_check (default) | project_memory_e2e | project_intel_e2e
 #        SANDBOX=0 scripts/offline/run-offline-test.sh ...  same isolated stack, network not blocked
 #
 # The regular services are stopped during the test and started again afterwards.
@@ -14,7 +14,7 @@ set -euo pipefail
 source "$(dirname "$0")/../_common.sh"
 SB="$ROOT/scripts/offline/no-network.sb"
 CHECK="${1:-offline_check}"
-[[ "$CHECK" =~ ^(offline_check|project_memory_e2e)$ ]] || { echo "unknown check: $CHECK" >&2; exit 2; }
+[[ "$CHECK" =~ ^(offline_check|project_memory_e2e|project_intel_e2e)$ ]] || { echo "unknown check: $CHECK" >&2; exit 2; }
 SANDBOX="${SANDBOX:-1}"
 DATA="$(mktemp -d -t lawa-offline-data)"
 OLLAMA_PORT=11435
@@ -23,7 +23,7 @@ PIDS=()
 # must be removed before the regular services are started again (otherwise those
 # would keep using the test database/storage/Ollama port).
 TEST_VARS=(DATABASE_URL STORAGE_DIR LOG_DIR OLLAMA_BASE_URL DIARIZATION_ENABLED LLM_ALLOW_CLOUD
-  SMTP_HOST SMTP_PORT SMTP_USE_TLS SMTP_USERNAME SMTP_PASSWORD SMTP_KEYCHAIN_SERVICE SMTP_FROM HF_HOME)
+  SMTP_HOST SMTP_PORT SMTP_USE_TLS SMTP_USERNAME SMTP_PASSWORD SMTP_KEYCHAIN_SERVICE SMTP_FROM HF_HOME E2E_USER E2E_PASSWORD)
 
 cleanup() {
   for p in "${PIDS[@]:-}"; do [[ -n "$p" ]] && { pkill -TERM -P "$p" 2>/dev/null || true; kill -TERM "$p" 2>/dev/null || true; }; done
@@ -55,6 +55,9 @@ echo "[offline] sandboxed Backend / Worker / Frontend"
 (cd "$ROOT/frontend" && npm run build >"$DATA/logs/frontend-build.log" 2>&1 && run_sb npx next start -H 127.0.0.1 -p "$FRONTEND_PORT" >"$DATA/logs/frontend.out.log" 2>&1) & PIDS+=($!)
 
 for _ in {1..120}; do curl -fsS -m 2 "http://127.0.0.1:$FRONTEND_PORT/api/health" >/dev/null 2>&1 && break; sleep 1; done
+# PHASE C: a throwaway login for this isolated database only (never the real one)
+export E2E_USER=offline-test E2E_PASSWORD="$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)"
+(cd "$ROOT/backend" && LAWA_PASSWORD="$E2E_PASSWORD" run_sb .venv/bin/python -m app.core.auth create-user "$E2E_USER" >/dev/null)
 # collect the real process ids (sandbox-exec execs the target, wrappers are subshells)
 ALL=$(for p in "${PIDS[@]}"; do echo "$p"; pgrep -P "$p" || true; for c in $(pgrep -P "$p" || true); do pgrep -P "$c" || true; done; done | sort -u | tr '\n' ' ')
 

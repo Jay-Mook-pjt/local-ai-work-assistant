@@ -20,6 +20,9 @@ export interface ProjectInput {
   end_date: string | null;
   status: ProjectStatus;
   keywords: string[];
+  goal: string;
+  /** the user's own notes (not AI output) */
+  memo: string;
 }
 
 export interface Project extends ProjectInput {
@@ -45,6 +48,8 @@ export interface ProjectDeletePreview {
   issues_deleted: number;
   relations_deleted: number;
   memories_deleted: number;
+  /** uploaded work documents: kept, project link removed */
+  documents_unlinked?: number;
   confirm_with: string;
 }
 
@@ -104,6 +109,16 @@ export interface ProjectMemory {
   source_record_id: string | null;
   importance: number;
   review_status: ReviewStatus;
+  created_at: string;
+  meeting_title?: string | null;
+  meeting_date?: string | null;
+}
+
+/** Generated minutes DOCX of one of the project's meetings. */
+export interface ProjectExport extends SourceMeeting {
+  id: string;
+  filename: string;
+  size_bytes: number;
   created_at: string;
 }
 
@@ -175,8 +190,8 @@ export interface HistoryContext {
 
 // ---- Project memory proposals (PHASE 8-5) ----
 
-export type MemoryKind = "DECISION" | "ISSUE" | "SUMMARY" | "TASK_STATUS" | "DECISION_CHANGE" | "ISSUE_STATUS";
-export const CHANGE_KINDS: readonly MemoryKind[] = ["TASK_STATUS", "DECISION_CHANGE", "ISSUE_STATUS"];
+export type MemoryKind = "DECISION" | "ISSUE" | "SUMMARY" | "TASK_STATUS" | "DECISION_CHANGE" | "ISSUE_STATUS" | "TASK_ASSIGNEE" | "TASK_DUE";
+export const CHANGE_KINDS: readonly MemoryKind[] = ["TASK_STATUS", "DECISION_CHANGE", "ISSUE_STATUS", "TASK_ASSIGNEE", "TASK_DUE"];
 
 export interface MemoryProposal {
   key: string;

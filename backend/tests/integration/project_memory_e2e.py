@@ -27,7 +27,7 @@ from pathlib import Path
 
 import httpx
 
-from tests.integration.e2e import API, OLLAMA, Check, _llm_calls_since, _llm_log_size, synthesize, wait_job, write_report
+from tests.integration.e2e import API, OLLAMA, client, Check, _llm_calls_since, _llm_log_size, synthesize, wait_job, write_report
 from tests.integration.project_scenarios import DECOY, FIRST, SECOND
 
 PIDS = [int(p) for p in os.environ.get("OFFLINE_PIDS", "").split()]
@@ -94,7 +94,7 @@ def main() -> int:
         d.mkdir()
         audio[sc.name] = synthesize(sc, d)[0]
 
-    with httpx.Client(base_url=API, timeout=120) as c:
+    with client(120) as c:
         # ---- test 1: create projects ------------------------------------------------------------
         a = c.post("/api/projects", json={"name": "방카슈랑스 테스트 자동화", "project_code": "BANCA", "customer_name": "OO생명", "manager": "김민수 과장",
                                            "status": "IN_PROGRESS", "keywords": ["CheckMATE", "체크메이트"]}).json()

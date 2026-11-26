@@ -1,10 +1,11 @@
 from typing import Annotated
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Path, Response, status
+from fastapi import APIRouter, HTTPException, Path, Request, Response, status
 from fastapi.responses import FileResponse
 
 from app.api.deps import DB, MeetingDep
+from app.core.security import audit_request
 from app.models import Document
 from app.schemas.meeting import DocumentOut
 from app.services import document_service, storage
@@ -45,6 +46,9 @@ def download(doc_id: DocId, db: DB) -> FileResponse:
 
 
 @router.delete("/documents/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_document(doc_id: DocId, db: DB) -> Response:
-    document_service.delete(db, _load(db, doc_id))
+def delete_document(doc_id: DocId, db: DB, request: Request) -> Response:
+    doc = _load(db, doc_id)
+    meta = {"filename": doc.filename, "meeting_id": doc.meeting_id}
+    document_service.delete(db, doc)
+    audit_request(db, request, "DELETE", target_type="document", target_id=doc_id, detail=meta)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

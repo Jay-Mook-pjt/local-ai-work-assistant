@@ -5,6 +5,7 @@ import { Suspense, useState, type FormEvent } from "react";
 import { Alert, Button, Card, Field, LinkButton, Loading, PageHeader, ProgressBar } from "@/components/common/ui";
 import { AudioDropzone } from "@/components/meeting/AudioDropzone";
 import { ChipInput, RowListInput } from "@/components/meeting/ListInput";
+import { QuickBriefingButton } from "@/components/briefing/BriefingDialogs";
 import { ProjectContextSummary, ProjectSelect } from "@/components/project/ProjectPicker";
 import { readAudioDuration } from "@/lib/audioValidation";
 import { todayIso } from "@/lib/format";
@@ -169,6 +170,13 @@ function NewMeetingForm() {
                   options={memoryOptions}
                   onOptionsChange={setMemoryOptions}
                 />
+                <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+                  <p className="muted mb-2 text-xs">회의 전에 확인할 사항·미완료 업무·지난 결정을 모은 브리핑을 새 탭에서 봅니다. (입력 중인 내용은 유지됩니다)</p>
+                  <QuickBriefingButton
+                    projectId={projectId}
+                    body={{ scheduled_date: date || null, agenda: agenda.map((a) => a.trim()).filter(Boolean), attendees }}
+                  />
+                </div>
               </div>
             )}
           </Card>

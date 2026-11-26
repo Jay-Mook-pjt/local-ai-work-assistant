@@ -10,6 +10,7 @@ import type {
   ProjectActionItem,
   ProjectDecisions,
   ProjectDeletePreview,
+  ProjectExport,
   ProjectFilters,
   ProjectInput,
   ProjectIssues,
@@ -52,3 +53,4 @@ export const applyMemoryProposals = (meetingId: string, items: MemoryApplyItem[]
   request<MemoryProposals>(`/api/meetings/${enc(meetingId)}/memory-proposals`, { method: "POST", json: { items } });
 export const revokeMemoryRecord = (meetingId: string, recordId: string) =>
   request<MemoryProposals>(`/api/meetings/${enc(meetingId)}/memory-records/${enc(recordId)}`, { method: "DELETE" });
+export const listProjectExports = (id: string) => request<ProjectExport[]>(`/api/projects/${enc(id)}/exports`);

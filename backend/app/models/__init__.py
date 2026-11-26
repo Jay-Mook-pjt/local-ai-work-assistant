@@ -103,6 +103,9 @@ class Job(Base):
     retranscribe: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # Per-stage time and memory records (app.services.resource_monitor).
     metrics: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
+    # Note: databases migrated during PHASE C development also have unused nullable columns
+    # kind / payload / target_type / target_id / dedupe_key here — non-meeting work lives in
+    # background_jobs instead (jobs.meeting_id is NOT NULL and existing columns are never altered).
     # PHASE 8-5 analysis options: {"use_project_history", "include_pending_actions", "history_meeting_ids"}
     options: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     progress: Mapped[int] = mapped_column(Integer, default=0)
@@ -176,6 +179,32 @@ class ActionItem(Base):
     related_action_item_id: Mapped[str | None] = mapped_column(ForeignKey("action_items.id", ondelete="SET NULL"), nullable=True, index=True)
     created_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=utcnow, nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow, nullable=True)
+    # PHASE E (nullable). `deadline` keeps the words spoken in the meeting; `due_date` is a real date
+    # that only a user sets or confirms — the AI never computes dates.
+    priority: Mapped[str | None] = mapped_column(String(10), nullable=True)  # LOW | MEDIUM | HIGH | URGENT
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
+    blocked_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # A user changed this task outside the minutes editor (re-analysis then needs confirmation).
+    edited_by_user: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+
+
+class ActionItemHistory(Base):
+    """Every change of a task's status / assignee / due date / priority (PHASE E).
+    Written by all change paths: tasks screen, minutes editor, approved continuity proposals."""
+
+    __tablename__ = "action_item_history"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    action_item_id: Mapped[str] = mapped_column(ForeignKey("action_items.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    field: Mapped[str] = mapped_column(String(30))
+    old_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    new_value: Mapped[str | None] = mapped_column(Text, nullable=True)
+    changed_by: Mapped[str] = mapped_column(String(100))
+    source: Mapped[str] = mapped_column(String(20))  # TASKS_SCREEN | MINUTES_EDIT | APPROVAL | MEETING_SCREEN
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)  # e.g. the meeting sentence behind an approved change
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
 
 
 class Document(Base):
@@ -247,6 +276,9 @@ class Project(Base):
     # PLANNED | IN_PROGRESS | ON_HOLD | COMPLETED | ARCHIVED
     status: Mapped[str] = mapped_column(String(20), default="PLANNED", index=True)
     keywords: Mapped[list[str]] = mapped_column(JSON, default=list)
+    # PHASE D (nullable so existing rows migrate in place)
+    goal: Mapped[str | None] = mapped_column(Text, nullable=True)
+    memo: Mapped[str | None] = mapped_column(Text, nullable=True)  # the user's own notes (not AI output)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
@@ -340,4 +372,512 @@ class DocumentChunk(Base):
     chunk_content: Mapped[str] = mapped_column(Text)
     embedding: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # float32 vector from a local model
     meta: Mapped[dict[str, Any] | None] = mapped_column("metadata", JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+# ---- PHASE F: knowledge documents (uploaded work files) ------------------------------------
+# Separate from `documents` (generated minutes DOCX). Chunks live in their own table because
+# document_chunks.meeting_id is NOT NULL and existing constraints are never altered.
+
+
+class KnowledgeDocument(Base):
+    __tablename__ = "knowledge_documents"
+    __table_args__ = (Index("ix_knowledge_documents_project_sha", "project_id", "sha256"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    # NULL = not linked to a project (e.g. its project was deleted); never searched from a project.
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    meeting_id: Mapped[str | None] = mapped_column(ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(255))
+    original_filename: Mapped[str] = mapped_column(String(255))
+    stored_path: Mapped[str] = mapped_column(String(500))
+    file_type: Mapped[str] = mapped_column(String(10))  # pdf | docx | xlsx | pptx | txt | md
+    mime_type: Mapped[str] = mapped_column(String(120))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    page_count: Mapped[int | None] = mapped_column(Integer, nullable=True)  # pages / slides / sheets
+    # PENDING | EXTRACTED | NO_TEXT (e.g. scanned PDF) | FAILED
+    text_status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    status_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    chunk_count: Mapped[int] = mapped_column(Integer, default=0)
+    char_count: Mapped[int] = mapped_column(Integer, default=0)
+    uploaded_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    uploaded_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    indexed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class KnowledgeChunk(Base):
+    """One search unit (a few paragraphs within one page / slide / sheet / section)."""
+
+    __tablename__ = "knowledge_chunks"
+    __table_args__ = (UniqueConstraint("document_id", "position", name="uq_knowledge_chunk_position"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    document_id: Mapped[str] = mapped_column(ForeignKey("knowledge_documents.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)  # copy of the document's (kept in sync)
+    position: Mapped[int] = mapped_column(Integer)
+    location: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # {"page": 3} | {"slide": 2} | {"sheet": "일정", "rows": "2-14"} | {"section": "…"}
+    text: Mapped[str] = mapped_column(Text)
+    token_count: Mapped[int] = mapped_column(Integer, default=0)  # search features (for BM25 length)
+    embedding: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # reserved: local embedding (needs approval)
+    embedding_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+# ---- PHASE C: common foundation -----------------------------------------------------------
+
+
+class BackgroundJob(Base):
+    """Queue for work that is not a meeting analysis (document indexing, reports, workflow steps).
+    The same single worker runs it after meeting jobs, one at a time (24 GB memory budget)."""
+
+    __tablename__ = "background_jobs"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(40), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)  # PENDING | RUNNING | COMPLETED | FAILED | CANCELLED
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    target_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    payload: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # Two unfinished jobs with the same key are refused (duplicate-run protection).
+    dedupe_key: Mapped[str | None] = mapped_column(String(200), nullable=True, index=True)
+    progress: Mapped[int] = mapped_column(Integer, default=0)
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    worker_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(100), default="system")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class JobStep(Base):
+    """One stage of a meeting job (preprocess / transcribe / analyze) for history."""
+
+    __tablename__ = "job_steps"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    job_id: Mapped[str] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    status: Mapped[str] = mapped_column(String(20), default="RUNNING")  # RUNNING | DONE | FAILED | SKIPPED
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class BackgroundJobStep(Base):
+    """One stage of a background job, for history and retrying only the failed stage."""
+
+    __tablename__ = "background_job_steps"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    job_id: Mapped[str] = mapped_column(ForeignKey("background_jobs.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    status: Mapped[str] = mapped_column(String(20), default="RUNNING")  # RUNNING | DONE | FAILED
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    output: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # kept so a retry can skip finished stages
+    started_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class AuditLog(Base):
+    """Append-only record of consequential actions (no update/delete API)."""
+
+    __tablename__ = "audit_logs"
+    __table_args__ = (Index("ix_audit_logs_target", "target_type", "target_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    actor: Mapped[str] = mapped_column(String(100))  # username | "system" | "ai" | "anonymous"
+    action: Mapped[str] = mapped_column(String(40), index=True)
+    target_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    project_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
+    detail: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class ApprovalRequest(Base):
+    """A proposed change that only takes effect after a user approves it (new features from PHASE C on)."""
+
+    __tablename__ = "approval_requests"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(40), index=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True)
+    target_type: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    title: Mapped[str] = mapped_column(String(300))
+    proposed: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    evidence: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    # snapshot of the target when proposed; a different target state at approval time → refused (stale)
+    target_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)  # PENDING | APPROVED | REJECTED | STALE
+    requested_by: Mapped[str] = mapped_column(String(40), default="ai")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    decided_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class User(Base):
+    __tablename__ = "users"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    username: Mapped[str] = mapped_column(String(50), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(300))  # scrypt$n$r$p$salt$hash
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    last_login_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    disabled: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class UserSession(Base):
+    __tablename__ = "sessions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)  # sha256 of the cookie token; the token itself is never stored
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime)
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)
+
+
+# ---- PHASE G: personal AI chat -------------------------------------------------------------
+
+
+class ChatSession(Base):
+    __tablename__ = "chat_sessions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # Fixed project scope for the whole conversation (NULL = decided per question / all projects).
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    title: Mapped[str] = mapped_column(String(200), default="새 대화")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+    __table_args__ = (Index("ix_chat_messages_session_created", "session_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    session_id: Mapped[str] = mapped_column(ForeignKey("chat_sessions.id", ondelete="CASCADE"), index=True)
+    role: Mapped[str] = mapped_column(String(10))  # user | assistant
+    content: Mapped[str] = mapped_column(Text, default="")  # question, or the answer from the user's records ([S#] cited)
+    status: Mapped[str] = mapped_column(String(10), default="DONE")  # PENDING | DONE | FAILED (assistant only)
+    # AI = local LLM answer · RECORDS = records listed without an LLM · RULE = fixed reply (e.g. refused action)
+    mode: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    intent: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    scope: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # projects, period, …
+    sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)  # [S#] → record + link
+    general_knowledge: Mapped[str | None] = mapped_column(Text, nullable=True)  # model knowledge, NOT the user's data
+    insufficient: Mapped[bool] = mapped_column(Boolean, default=False)  # the records do not answer the question
+    notes: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)  # verification warnings
+    llm_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+# ---- PHASE H: reports ------------------------------------------------------------------------
+
+
+class Report(Base):
+    __tablename__ = "reports"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    # WEEKLY | MONTHLY | PROJECT | MEETING | TECH | ISSUE | TASK_RESULT
+    kind: Mapped[str] = mapped_column(String(20), index=True)
+    title: Mapped[str] = mapped_column(String(300))
+    # One project, or NULL = several / all projects (then project_ids lists them; empty = every active project).
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    project_ids: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    meeting_id: Mapped[str | None] = mapped_column(ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True)  # MEETING reports
+    topic: Mapped[str | None] = mapped_column(String(300), nullable=True)  # TECH reports
+    assignee: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    period_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    period_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(10), default="DRAFT", index=True)  # DRAFT | FINAL (FINAL is read-only)
+    current_version: Mapped[int] = mapped_column(Integer, default=0)  # 0 = no version yet
+    generation: Mapped[str] = mapped_column(String(10), default="PENDING")  # PENDING | READY | FAILED (latest AI draft request)
+    generation_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    finalized_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class ReportVersion(Base):
+    """Every draft and every user edit is a new version; nothing is overwritten."""
+
+    __tablename__ = "report_versions"
+    __table_args__ = (UniqueConstraint("report_id", "version", name="uq_report_version"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    report_id: Mapped[str] = mapped_column(ForeignKey("reports.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    content: Mapped[dict[str, Any]] = mapped_column(JSON)  # {"sections": [{key, title, body}], "tables": [...]}
+    sources: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)  # [S#] → record + link (fixed at generation)
+    notes: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)  # verification warnings
+    origin: Mapped[str] = mapped_column(String(10))  # AI | RECORDS (draft without the LLM) | USER (edit) | RESTORE
+    created_by: Mapped[str] = mapped_column(String(64))  # "ai" or the username
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)  # the user's change note
+    llm_model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+# ---- PHASE I: email agent ----------------------------------------------------------------------
+# Meeting-minutes mail keeps using email_history (its meeting_id is NOT NULL and is not altered);
+# report and project-status mail are recorded here. The history screen shows both.
+
+
+class Contact(Base):
+    __tablename__ = "contacts"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    name: Mapped[str] = mapped_column(String(100))
+    email: Mapped[str] = mapped_column(String(254), unique=True, index=True)  # stored lower-cased
+    organization: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    memo: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Optional: the project this person usually receives mail for (offered first when writing about it).
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+class OutboundEmail(Base):
+    __tablename__ = "outbound_emails"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(20), index=True)  # REPORT | PROJECT_STATUS
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    report_id: Mapped[str | None] = mapped_column(ForeignKey("reports.id", ondelete="SET NULL"), nullable=True, index=True)
+    report_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    to: Mapped[list[str]] = mapped_column(JSON, default=list)
+    cc: Mapped[list[str]] = mapped_column(JSON, default=list)
+    subject: Mapped[str] = mapped_column(String(500))
+    body: Mapped[str] = mapped_column(Text)
+    attachments: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)  # [{key, name, size}]
+    status: Mapped[str] = mapped_column(String(10))  # SENT | FAILED
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sent_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    sent_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+
+
+# ---- PHASE J: workflows ----------------------------------------------------------------------------
+# Definitions live in code (app/workflows/definitions.py); only executions and their steps are stored.
+
+
+class WorkflowExecution(Base):
+    __tablename__ = "workflow_executions"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    workflow: Mapped[str] = mapped_column(String(50), index=True)  # definition name
+    version: Mapped[int] = mapped_column(Integer, default=1)  # definition version at start
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    target_type: Mapped[str | None] = mapped_column(String(20), nullable=True)  # meeting | project
+    target_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    params: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    context: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # outputs shared between steps (e.g. report_id)
+    # RUNNING | WAITING (on a person or another job) | COMPLETED | FAILED | REJECTED | CANCELLED
+    status: Mapped[str] = mapped_column(String(12), default="RUNNING", index=True)
+    current_step: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    dedupe_key: Mapped[str] = mapped_column(String(120), index=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)  # one process advances it at a time
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class WorkflowStepRun(Base):
+    __tablename__ = "workflow_step_runs"
+    __table_args__ = (UniqueConstraint("execution_id", "step", name="uq_workflow_step"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    execution_id: Mapped[str] = mapped_column(ForeignKey("workflow_executions.id", ondelete="CASCADE"), index=True)
+    step: Mapped[str] = mapped_column(String(50))
+    position: Mapped[int] = mapped_column(Integer)
+    # PENDING | RUNNING | WAITING | DONE | FAILED | SKIPPED | REJECTED
+    status: Mapped[str] = mapped_column(String(10), default="PENDING")
+    attempt: Mapped[int] = mapped_column(Integer, default=0)
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)  # what the step is doing / waiting for
+    output: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decided_by: Mapped[str | None] = mapped_column(String(64), nullable=True)  # approval / rejection / skip
+    decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+# ---- Project Intelligence (PI-1): normalised analysis results, briefings, risks, cache --------------
+# Everything here is derived from the records above and can be rebuilt; user data is never edited here.
+# Rows are never deleted by the analysis: a re-analysis marks superseded rows active=False.
+
+
+class ContinuityFinding(Base):
+    """One continuity judgement of a meeting about an earlier (or new) task / decision / issue."""
+
+    __tablename__ = "continuity_findings"
+    __table_args__ = (UniqueConstraint("meeting_id", "finding_key", name="uq_continuity_finding"),
+                      Index("ix_continuity_findings_project_type", "project_id", "finding_type"))
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    meeting_id: Mapped[str] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), index=True)  # the meeting that said it
+    finding_key: Mapped[str] = mapped_column(String(64))  # stable per meeting: re-analysis updates the same row
+    # NEW | CONTINUED | COMPLETED | DELAYED | CHANGED | CONFLICT | NEEDS_CONFIRMATION
+    finding_type: Mapped[str] = mapped_column(String(20), index=True)
+    aspect: Mapped[str] = mapped_column(String(12), default="STATUS")  # STATUS | CONTENT | ASSIGNEE | SCHEDULE | MENTION | REQUIREMENT
+    target_type: Mapped[str] = mapped_column(String(10))  # TASK | DECISION | ISSUE
+    target_ref: Mapped[str | None] = mapped_column(String(80), nullable=True, index=True)  # action item id, project decision id, or minutes:<id>:decision:<n>
+    ref_meeting_id: Mapped[str | None] = mapped_column(ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True)  # where the earlier record came from
+    subject: Mapped[str] = mapped_column(Text)  # the task / decision / issue text
+    before: Mapped[str | None] = mapped_column(Text, nullable=True)
+    after: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)  # sentence of the meeting
+    timestamp: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    origin: Mapped[str] = mapped_column(String(12), default="ANALYSIS")  # ANALYSIS (verified LLM + rules) | RULE | MIGRATED
+    proposal_key: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)  # the approval proposal it backs, if any
+    review_status: Mapped[str] = mapped_column(String(10), default="INFO")  # INFO | PROPOSED | APPLIED | REJECTED
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)  # False = superseded by a re-analysis
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class TaskMention(Base):
+    """A task (action item) talked about in a meeting — raised, continued, reported done/late …"""
+
+    __tablename__ = "task_mentions"
+    __table_args__ = (UniqueConstraint("action_item_id", "meeting_id", "kind", name="uq_task_mention"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    action_item_id: Mapped[str] = mapped_column(ForeignKey("action_items.id", ondelete="CASCADE"), index=True)
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    meeting_id: Mapped[str] = mapped_column(ForeignKey("meetings.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))  # RAISED | CONTINUED | COMPLETED | DELAYED | CHANGED | NEEDS_CONFIRMATION
+    status_text: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    timestamp: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    meeting_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class DecisionThread(Base):
+    """Decisions of one project about the same subject, oldest first (PI-5 fills it)."""
+
+    __tablename__ = "decision_threads"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    topic: Mapped[str] = mapped_column(String(300))
+    # CONFIRMED (latest item explicitly decided) | PROPOSED (only proposals / under review) | CONFLICT | UNSETTLED
+    state: Mapped[str] = mapped_column(String(12), default="UNSETTLED")
+    change_count: Mapped[int] = mapped_column(Integer, default=0)
+    first_meeting_id: Mapped[str | None] = mapped_column(ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True)
+    latest_meeting_id: Mapped[str | None] = mapped_column(ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class DecisionThreadItem(Base):
+    __tablename__ = "decision_thread_items"
+    __table_args__ = (UniqueConstraint("thread_id", "source_ref", name="uq_decision_thread_item"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    thread_id: Mapped[str] = mapped_column(ForeignKey("decision_threads.id", ondelete="CASCADE"), index=True)
+    meeting_id: Mapped[str | None] = mapped_column(ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True)
+    source_ref: Mapped[str] = mapped_column(String(80))  # minutes:<id>:decision:<n> | project decision id
+    content: Mapped[str] = mapped_column(Text)
+    certainty: Mapped[str] = mapped_column(String(10), default="UNKNOWN")  # CONFIRMED | PROPOSED | DEFERRED | UNKNOWN
+    values: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)  # e.g. {"dates": ["2026-11-20"]} read from the words
+    evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
+    timestamp: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    meeting_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    position: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class EmbeddingCache(Base):
+    """PI-6: one local embedding per (model, normalised text). Same paragraph → never computed twice,
+    also across re-indexing and for meeting search units (which are rebuilt from the minutes)."""
+
+    __tablename__ = "embedding_cache"
+    __table_args__ = (UniqueConstraint("model", "text_hash", name="uq_embedding_cache"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    model: Mapped[str] = mapped_column(String(100))
+    text_hash: Mapped[str] = mapped_column(String(64), index=True)  # sha256 of the normalised text
+    dim: Mapped[int] = mapped_column(Integer)
+    vector: Mapped[bytes] = mapped_column(LargeBinary)  # float32, L2-normalised
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class MeetingBriefing(Base):
+    """Pre-meeting briefing (PI-2): DB sections + AI questions / agenda with citations."""
+
+    __tablename__ = "meeting_briefings"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    meeting_id: Mapped[str | None] = mapped_column(ForeignKey("meetings.id", ondelete="SET NULL"), nullable=True, index=True)  # the planned meeting
+    scheduled_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    agenda: Mapped[list[str]] = mapped_column(JSON, default=list)
+    attendees: Mapped[list[str]] = mapped_column(JSON, default=list)
+    document_ids: Mapped[list[str]] = mapped_column(JSON, default=list)
+    status: Mapped[str] = mapped_column(String(10), default="PENDING")  # PENDING | READY | FAILED
+    content: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    sources: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
+    notes: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)  # project data it was built from
+    message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class RiskSignal(Base):
+    """A risk signal found in a project's records (PI-7). Never a prediction; always with evidence."""
+
+    __tablename__ = "risk_signals"
+    __table_args__ = (UniqueConstraint("project_id", "signal_key", name="uq_risk_signal"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    signal_key: Mapped[str] = mapped_column(String(64))
+    # REPEATED_ISSUE | REPEATED_RESCHEDULE | LONG_OPEN | NO_ASSIGNEE | LONG_UNDECIDED | REPEATED_DELAY | CONFLICTING_REQUIREMENT
+    signal_type: Mapped[str] = mapped_column(String(30), index=True)
+    level: Mapped[str] = mapped_column(String(12))  # LOW | MEDIUM | HIGH | UNDETERMINED (not enough evidence)
+    target_type: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    target_ref: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    summary: Mapped[str] = mapped_column(Text)
+    evidence: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)  # [{meeting_id, date, text, timestamp}]
+    metrics: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)  # counts / days the level is based on
+    status: Mapped[str] = mapped_column(String(10), default="OPEN")  # OPEN | GONE (no longer detected) | DISMISSED (by the user)
+    first_seen: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    last_seen: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class IntelCache(Base):
+    """Cached analysis of a project, valid while the project's data fingerprint is unchanged."""
+
+    __tablename__ = "intel_cache"
+    __table_args__ = (UniqueConstraint("project_id", "kind", name="uq_intel_cache"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(30))  # snapshot | briefing_inputs | risks …
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(JSON)
+    hits: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

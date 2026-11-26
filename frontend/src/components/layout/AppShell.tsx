@@ -38,6 +38,29 @@ function SystemDot() {
   );
 }
 
+function UserMenu() {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    api.authStatus().then((s) => setName(s.username), () => setName(null));
+  }, []);
+  if (!name) return null;
+  const logout = async () => {
+    await api.logout().catch(() => undefined);
+    // Full navigation: drop every screen state of the ended session.
+    window.location.replace("/login");
+  };
+  return (
+    <div className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
+      <span className="hidden sm:inline" title="로그인한 사용자">
+        {name}
+      </span>
+      <button type="button" onClick={() => void logout()} className="rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">
+        로그아웃
+      </button>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
@@ -68,6 +91,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex-1" />
           <SystemDot />
           <ThemeToggle />
+          <UserMenu />
         </header>
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
       </div>
