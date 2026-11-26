@@ -22,6 +22,8 @@ const GROUPS: { title?: string; items: NavItem[] }[] = [
     title: "프로젝트 업무",
     items: [
       { href: "/projects", label: "프로젝트", icon: "folder", match: (p) => p.startsWith("/projects") },
+      { href: "/requirements", label: "요구사항", icon: "check", match: (p) => p.startsWith("/requirements"), sub: true },
+      { href: "/change-requests", label: "변경 요청", icon: "refresh", match: (p) => p.startsWith("/change-requests"), sub: true },
       { href: "/meetings", label: "회의록", icon: "meetings", match: (p) => p === "/meetings" || /^\/meetings\/(?!new)/.test(p) },
       { href: "/meetings/new", label: "새 회의록 생성", icon: "plus", match: (p) => p === "/meetings/new", sub: true },
       { href: "/tasks", label: "업무", icon: "tasks", match: (p) => p.startsWith("/tasks") },

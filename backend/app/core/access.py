@@ -41,6 +41,16 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "link.create": _ALL,
     "link.delete": _PM_PL,  # also the link's own creator, see trace.delete_link
     "link.decide": _PM_PL,  # confirm / reject an AI or rule proposal
+    "wbs.edit": _PM_PL,  # structure, dates, assignees, dependencies, meeting-task links
+    "wbs.progress": _ALL,  # progress / status / actual dates — only on items assigned to the user (see api.si_wbs)
+    "wbs.baseline": _PM,  # set the first baseline, approve baseline changes
+    "req.edit": _PM_PL,  # create / edit requirements, move them through their states
+    "req.approve": _PM_PL,  # approve or reject (user decision 2026-11-26: PM and PL)
+    "req.rollback": _PM,  # take an implemented / verified requirement back
+    "cr.create": _ALL,  # anyone in the project may raise a change request
+    "cr.edit": _PM_PL,
+    "cr.impact": _PM_PL,  # run the impact analysis, confirm / dismiss impacts
+    "cr.approve": _PM,
 }
 PERMISSION_LABEL = {
     "project.view": "프로젝트 조회",
@@ -51,6 +61,16 @@ PERMISSION_LABEL = {
     "link.create": "연결 만들기",
     "link.delete": "연결 삭제",
     "link.decide": "제안된 연결 확정·거절",
+    "wbs.edit": "WBS·일정 편집",
+    "wbs.progress": "담당 작업 진행률 갱신",
+    "wbs.baseline": "기준 일정 확정·변경 승인",
+    "req.edit": "요구사항 등록·수정",
+    "req.approve": "요구사항 승인·기각",
+    "req.rollback": "구현·검증된 요구사항 되돌리기",
+    "cr.create": "변경 요청 등록",
+    "cr.edit": "변경 요청 관리",
+    "cr.impact": "변경 영향 분석·확정",
+    "cr.approve": "변경 요청 승인·기각",
 }
 
 

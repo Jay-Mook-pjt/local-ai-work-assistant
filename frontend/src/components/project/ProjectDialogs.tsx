@@ -209,7 +209,7 @@ function RemoveProject({ project, onClose, onDone }: RemoveProps) {
               보관 (권장)
             </Button>
           )}
-          <Button variant="danger" onClick={() => void run("delete")} loading={busy === "delete"} disabled={!!busy || !preview || !canConfirmDelete(typed, project.project_code)}>
+          <Button variant="danger" onClick={() => void run("delete")} loading={busy === "delete"} disabled={!!busy || !preview || !!preview.blocked_reason || !canConfirmDelete(typed, project.project_code)}>
             삭제
           </Button>
         </>
@@ -227,6 +227,7 @@ function RemoveProject({ project, onClose, onDone }: RemoveProps) {
             <Spinner className="h-4 w-4" /> 영향 범위 확인 중…
           </p>
         )}
+        {preview?.blocked_reason && <Alert tone="warning">{preview.blocked_reason}</Alert>}
         {preview && (
           <ul className="space-y-1 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
             <li>연결 해제되는 회의: {preview.meetings_unlinked}건 (보존)</li>

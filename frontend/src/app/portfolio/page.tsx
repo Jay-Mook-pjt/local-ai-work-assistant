@@ -89,6 +89,16 @@ function ProjectCard({ r }: { r: PortfolioRow }) {
         </dd>
       </dl>
       <Progress r={r} />
+      {r.wbs && (
+        <p className="text-xs">
+          <Link href={`/projects/${r.id}?tab=wbs`} className="hover:text-indigo-600">
+            WBS 진행률 <b className="tabular-nums">{r.wbs.progress === null ? "-" : `${r.wbs.progress}%`}</b> ({r.wbs.done}/{r.wbs.tasks})
+          </Link>
+          {r.wbs.overdue + r.wbs.behind > 0 && <span className="text-red-700 dark:text-red-400"> · 지연 {r.wbs.overdue + r.wbs.behind}</span>}
+          {r.wbs.project_slip_days > 0 && <span className="text-red-700 dark:text-red-400"> · 종료 {r.wbs.project_slip_days}일 늦어질 예상</span>}
+          {!r.wbs.baseline_set && <span className="muted"> · 기준 일정 미확정</span>}
+        </p>
+      )}
       <div className="grid grid-cols-3 gap-2 text-center text-xs">
         <div className="rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
           <p className="muted">미완료 업무</p>

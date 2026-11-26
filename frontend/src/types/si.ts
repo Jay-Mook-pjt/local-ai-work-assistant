@@ -13,9 +13,20 @@ export type Permission =
   | "project.delete"
   | "link.create"
   | "link.delete"
-  | "link.decide";
+  | "link.decide"
+  | "wbs.edit"
+  | "wbs.progress"
+  | "wbs.baseline"
+  | "req.edit"
+  | "req.approve"
+  | "req.rollback"
+  | "cr.create"
+  | "cr.edit"
+  | "cr.impact"
+  | "cr.approve";
 
 export interface Access {
+  user_id: string;
   username: string;
   system_role: SystemRole;
   role_label: string;
@@ -120,6 +131,17 @@ export interface PortfolioRow {
     open: number;
     top: { id: string; type_label: string; level: string; level_label: string; summary: string }[];
   };
+  wbs: {
+    progress: number | null;
+    tasks: number;
+    done: number;
+    overdue: number;
+    behind: number;
+    chain: number;
+    expected_end: string | null;
+    project_slip_days: number;
+    baseline_set: boolean;
+  } | null;
   issues: {
     open: number;
     repeated_unresolved: number;

@@ -75,7 +75,7 @@ def test_validation_rules(client, db, g, case, status, msg):
         "other project": (T(t1), "RELATED_TO", T(g["TQ"])),
         "missing": (T(t1), "RELATED_TO", ("TASK", "0" * 32)),
         "already derived": (T(t1), "DERIVED_FROM", ("MEETING", g["M"][0].id)),
-        "type not available yet": (("REQUIREMENT", "1" * 32), "DERIVED_FROM", ("MEETING", g["M"][0].id)),
+        "type not available yet": (("DELIVERABLE", "1" * 32), "DISCUSSED_IN", ("MEETING", g["M"][0].id)),
     }[case]
     r = link(client, pid, *args)
     assert r.status_code == status and msg in r.json()["detail"], r.text
@@ -89,11 +89,12 @@ def test_link_in_another_projects_url_is_refused(client, db, g):
 
 
 def test_depends_on_cycle(db, g):
-    """No DEPENDS_ON type has a table yet (REQUIREMENT/WBS come later); a stand-in resolver checks the rule."""
-    ids = {c * 32: trace.Obj("REQUIREMENT", c * 32, g["pid"], c) for c in "abc"}
-    trace.register_type("REQUIREMENT", lambda db_, oid: ids.get(oid))
+    """DELIVERABLE has no table yet (SI-F); a stand-in resolver checks the generic DEPENDS_ON cycle rule."""
+    ids = {c * 32: trace.Obj("DELIVERABLE", c * 32, g["pid"], c) for c in "abc"}
+    before = trace.RESOLVERS.get("DELIVERABLE")
+    trace.register_type("DELIVERABLE", lambda db_, oid: ids.get(oid))
     try:
-        a, b, c = ("REQUIREMENT", "a" * 32), ("REQUIREMENT", "b" * 32), ("REQUIREMENT", "c" * 32)
+        a, b, c = ("DELIVERABLE", "a" * 32), ("DELIVERABLE", "b" * 32), ("DELIVERABLE", "c" * 32)
         kw = {"by": "tester"}
         trace.create_link(db, g["pid"], source_type=a[0], source_id=a[1], relation="DEPENDS_ON", target_type=b[0], target_id=b[1], **kw)
         trace.create_link(db, g["pid"], source_type=b[0], source_id=b[1], relation="DEPENDS_ON", target_type=c[0], target_id=c[1], **kw)
@@ -101,7 +102,10 @@ def test_depends_on_cycle(db, g):
             trace.create_link(db, g["pid"], source_type=c[0], source_id=c[1], relation="DEPENDS_ON", target_type=a[0], target_id=a[1], **kw)
         trace.create_link(db, g["pid"], source_type=a[0], source_id=a[1], relation="DEPENDS_ON", target_type=c[0], target_id=c[1], **kw)  # a shortcut is fine
     finally:
-        trace.RESOLVERS.pop("REQUIREMENT")
+        if before is None:
+            trace.RESOLVERS.pop("DELIVERABLE")
+        else:
+            trace.RESOLVERS["DELIVERABLE"] = before
 
 
 def test_proposals_need_a_decision(client, db, g):
@@ -185,6 +189,6 @@ def test_deleting_a_meeting_retires_its_links(client, db, g):
 def test_rules_endpoint_lists_types_and_pairs(client):
     body = client.get("/api/trace/rules").json()
     avail = {t["type"] for t in body["types"] if t["available"]}
-    assert avail == {"MEETING", "TASK", "DECISION", "ISSUE"} and len(body["types"]) == 11 and len(body["relations"]) == 9
+    assert avail == {"MEETING", "TASK", "DECISION", "ISSUE", "WBS", "REQUIREMENT", "CHANGE_REQUEST"} and len(body["types"]) == 11 and len(body["relations"]) == 9
     assert trace.allowed("TEST_CASE", "VALIDATES", "REQUIREMENT") and not trace.allowed("REQUIREMENT", "VALIDATES", "TEST_CASE")
     assert all(trace.allowed(t, "RELATED_TO", u) for t in trace.OBJECT_TYPES for u in trace.OBJECT_TYPES)

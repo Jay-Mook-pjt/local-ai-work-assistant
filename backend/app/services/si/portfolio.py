@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.core import access
 from app.intelligence import engine, overview
 from app.models import Project, User
-from app.services.si import project_org
+from app.services.si import project_org, wbs
 
 _SEV = {"HIGH": 0, "CRITICAL": 0, "MEDIUM": 1, "LOW": 2}
 
@@ -42,6 +42,7 @@ def _row(db: Session, p: Project, today: date, team: dict) -> dict:
         "meetings_held": prog["meetings_held"], "latest_meeting": prog["latest_meeting"], "days_since_latest": prog["days_since_latest"],
         "next_meeting": prog["next_meeting"],
         "risk": {"overall": rk["overall"], "open": rk["open"], "top": rk["top"][:3]},
+        "wbs": wbs.portfolio_summary(db, p.id, today),  # None when the project has no WBS
         "issues": {"open": len(open_issues), "repeated_unresolved": sum(1 for r in rep["items"] if not r["resolved"]),
                    "top": [{"id": i["id"], "kind": i["kind"], "content": i["content"], "severity": i["severity"], "meeting_id": i["meeting_id"],
                             "meeting_date": i["meeting_date"]} for i in open_issues[:3]]},

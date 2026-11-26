@@ -110,6 +110,8 @@ class ProjectDeletePreview(BaseModel):
     relations_deleted: int
     memories_deleted: int
     documents_unlinked: int = 0  # uploaded work documents (kept, project link removed)
+    # SI-E: a project with requirements / change requests cannot be deleted (keep it archived instead)
+    blocked_reason: str | None = None
     confirm_with: str = Field(description="Send this value as ?confirm_code= to delete")
 
 

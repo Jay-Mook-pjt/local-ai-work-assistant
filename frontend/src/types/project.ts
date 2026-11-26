@@ -54,6 +54,8 @@ export interface ProjectDeletePreview {
   memories_deleted: number;
   /** uploaded work documents: kept, project link removed */
   documents_unlinked?: number;
+  /** SI-E: why the project cannot be deleted (it can still be archived) */
+  blocked_reason?: string | null;
   confirm_with: string;
 }
 

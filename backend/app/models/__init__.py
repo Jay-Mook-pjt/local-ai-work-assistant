@@ -187,6 +187,8 @@ class ActionItem(Base):
     blocked_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     # A user changed this task outside the minutes editor (re-analysis then needs confirmation).
     edited_by_user: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    # SI-D: the WBS work package this meeting task belongs to (shown in the WBS; does not change its progress)
+    wbs_item_id: Mapped[str | None] = mapped_column(ForeignKey("wbs_items.id", ondelete="SET NULL"), nullable=True, index=True)
 
 
 class ActionItemHistory(Base):
@@ -892,4 +894,6 @@ class IntelCache(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
-from app.models.si import EntityHistory, Organization, ProjectMember, ProjectPhase, TraceabilityLink  # noqa: E402, F401  (SI-C)
+from app.models.si import (  # noqa: E402, F401  (SI-C/D/E)
+    ChangeImpact, ChangeRequest, EntityHistory, Organization, ProjectMember, ProjectPhase, Requirement, RequirementVersion, TraceabilityLink, WbsDependency, WbsItem,
+)

@@ -7,8 +7,8 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.api.deps import DB
-from app.core import approvals, audit
-from app.core.security import actor, client_ip
+from app.core import access, approvals, audit
+from app.core.security import actor, client_ip, current_user
 
 router = APIRouter(prefix="/api", tags=["governance"])
 ReqId = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
@@ -55,14 +55,23 @@ class AuditOut(BaseModel):
 @router.get("/approvals", response_model=list[ApprovalOut])
 def list_approvals(
     db: DB,
+    request: Request,
     status: Annotated[Literal["PENDING", "APPROVED", "REJECTED", "STALE"] | None, Query()] = None,
     project_id: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
     kind: Annotated[str | None, Query(max_length=40)] = None,
 ) -> list[ApprovalOut]:
-    return [ApprovalOut.model_validate(r) for r in approvals.list_requests(db, status=status, project_id=project_id, kind=kind)]
+    vis = access.visible_project_ids(db, current_user(request))  # SI-D: requests of invisible projects are not listed
+    return [ApprovalOut.model_validate(r) for r in approvals.list_requests(db, status=status, project_id=project_id, kind=kind)
+            if vis is None or r.project_id is None or r.project_id in vis]
 
 
 def _decide(db, request: Request, req_id: str, approve: bool, body: DecisionIn) -> ApprovalOut:
+    from app.models import ApprovalRequest  # noqa: PLC0415
+
+    req = db.get(ApprovalRequest, req_id)
+    if req is not None and req.project_id:  # SI-D: only a user with the kind's permission in that project decides
+        h = approvals.HANDLERS.get(req.kind)
+        access.require(db, request, (h.permission if h and h.permission else "project.view"), req.project_id)
     try:
         r = approvals.decide(db, req_id, approve=approve, user=actor(request), note=body.note, edits=body.edits, ip=client_ip(request))
     except approvals.ApprovalError as exc:

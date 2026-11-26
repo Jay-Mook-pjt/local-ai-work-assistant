@@ -37,7 +37,7 @@ def _strip(v: str | None) -> str | None:
 @router.get("/api/me/access")
 def my_access(db: DB, request: Request, project_id: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None) -> dict:
     u = current_user(request)
-    out: dict[str, Any] = {"username": u.username, "system_role": access.system_role(u), "role_label": access.ROLE_LABEL.get(access.system_role(u), ""),
+    out: dict[str, Any] = {"user_id": u.id, "username": u.username, "system_role": access.system_role(u), "role_label": access.ROLE_LABEL.get(access.system_role(u), ""),
                            "can_create_project": access.can_create_project(u)}
     if project_id:
         access.require(db, request, "project.view", project_id)

@@ -97,6 +97,7 @@ class ThresholdsIn(BaseModel):
     LONG_UNDECIDED: Level | None = None
     REPEATED_DELAY: Level | None = None
     CONFLICTING_REQUIREMENT: Level | None = None
+    SCHEDULE_DELAY: Level | None = None
 
 
 class ThresholdsOut(BaseModel):

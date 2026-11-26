@@ -107,3 +107,154 @@ class EntityHistory(Base):
     source: Mapped[str] = mapped_column(String(20), default="USER")  # USER | APPROVAL | CHANGE_REQUEST | SYSTEM | MIGRATION
     evidence: Mapped[str | None] = mapped_column(Text, nullable=True)
     at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+
+
+class WbsItem(Base):
+    """SI-D: one WBS node. A node with children is a summary task: its dates, progress and status are
+    computed from the children (its own stored values are kept but not used). Soft delete only."""
+
+    __tablename__ = "wbs_items"
+    __table_args__ = (Index("ix_wbs_parent", "project_id", "parent_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    parent_id: Mapped[str | None] = mapped_column(ForeignKey("wbs_items.id", ondelete="CASCADE"), nullable=True)  # hard delete only with the project
+    phase_id: Mapped[str | None] = mapped_column(ForeignKey("project_phases.id", ondelete="SET NULL"), nullable=True)
+    seq: Mapped[int] = mapped_column(Integer, default=0)  # order among siblings
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    kind: Mapped[str] = mapped_column(String(10), default="TASK")  # TASK | MILESTONE
+    assignee_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    assignee_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    planned_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    planned_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    actual_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    actual_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    baseline_start: Mapped[date | None] = mapped_column(Date, nullable=True)  # changes only through an approved baseline
+    baseline_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    progress: Mapped[int] = mapped_column(Integer, default=0)  # 0..100, entered on leaf tasks only
+    status: Mapped[str] = mapped_column(String(20), default="NOT_STARTED")  # NOT_STARTED | IN_PROGRESS | DONE | ON_HOLD | CANCELLED
+    weight: Mapped[float | None] = mapped_column(Float, nullable=True)  # progress roll-up weight (default: planned days)
+    created_by: Mapped[str] = mapped_column(String(50), default="system")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class WbsDependency(Base):
+    """predecessor → successor (FS/SS/FF/SF + lag days). Same project only, no cycles (checked in the service)."""
+
+    __tablename__ = "wbs_dependencies"
+    __table_args__ = (UniqueConstraint("predecessor_id", "successor_id", name="uq_wbs_dependency"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    predecessor_id: Mapped[str] = mapped_column(ForeignKey("wbs_items.id", ondelete="CASCADE"), index=True)
+    successor_id: Mapped[str] = mapped_column(ForeignKey("wbs_items.id", ondelete="CASCADE"), index=True)
+    dep_type: Mapped[str] = mapped_column(String(2), default="FS")
+    lag_days: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[str] = mapped_column(String(50), default="system")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class Requirement(Base):
+    """SI-E: a customer requirement. Content is edited freely until it is approved; each approval stores the
+    approved content as a version (requirement_versions). Changing approved content opens the next version
+    (back to REVIEW). Soft delete only (DRAFT / REJECTED)."""
+
+    __tablename__ = "requirements"
+    __table_args__ = (UniqueConstraint("project_id", "req_no", name="uq_requirement_no"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"), index=True)
+    req_no: Mapped[int] = mapped_column(Integer)
+    req_code: Mapped[str] = mapped_column(String(20))  # REQ-001, never changed
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(Text, default="")
+    acceptance_criteria: Mapped[str | None] = mapped_column(Text, nullable=True)
+    category: Mapped[str] = mapped_column(String(20), default="FUNCTIONAL")
+    priority: Mapped[str] = mapped_column(String(10), default="MEDIUM")
+    owner_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    owner_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="DRAFT", index=True)
+    current_version: Mapped[int] = mapped_column(Integer, default=1)
+    change_request_id: Mapped[str | None] = mapped_column(ForeignKey("change_requests.id", ondelete="SET NULL"), nullable=True)  # why the working version was opened
+    source: Mapped[str] = mapped_column(String(20), default="MANUAL")  # MANUAL | MEETING | DOCUMENT | CHANGE_REQUEST
+    source_ref: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    approval_request_id: Mapped[str | None] = mapped_column(ForeignKey("approval_requests.id", ondelete="SET NULL"), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(50), default="system")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class RequirementVersion(Base):
+    """The content of a requirement as it was APPROVED (one row per approved version, never changed)."""
+
+    __tablename__ = "requirement_versions"
+    __table_args__ = (UniqueConstraint("requirement_id", "version", name="uq_requirement_version"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    requirement_id: Mapped[str] = mapped_column(ForeignKey("requirements.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    snapshot: Mapped[dict[str, Any]] = mapped_column(JSON)
+    change_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    change_request_id: Mapped[str | None] = mapped_column(ForeignKey("change_requests.id", ondelete="SET NULL"), nullable=True)
+    approved_by: Mapped[str] = mapped_column(String(50))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class ChangeRequest(Base):
+    __tablename__ = "change_requests"
+    __table_args__ = (UniqueConstraint("project_id", "cr_no", name="uq_change_request_no"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"), index=True)
+    cr_no: Mapped[int] = mapped_column(Integer)
+    cr_code: Mapped[str] = mapped_column(String(20))  # CR-001
+    title: Mapped[str] = mapped_column(String(300))
+    cr_type: Mapped[str] = mapped_column(String(20), default="SCOPE_CHANGE")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    before_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    after_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    requester_name: Mapped[str] = mapped_column(String(200), default="")
+    requested_at: Mapped[date | None] = mapped_column(Date, nullable=True)
+    requested_by: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    estimated_days: Mapped[int | None] = mapped_column(Integer, nullable=True)  # the requester's / PM's estimate of extra work days
+    status: Mapped[str] = mapped_column(String(20), default="DRAFT", index=True)
+    approval_request_id: Mapped[str | None] = mapped_column(ForeignKey("approval_requests.id", ondelete="SET NULL"), nullable=True)
+    decided_by: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    decision_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    source: Mapped[str] = mapped_column(String(20), default="MANUAL")
+    source_ref: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    analyzed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(50), default="system")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class ChangeImpact(Base):
+    """One object a change request may affect. USER rows are the user's own (confirmed); RULE (traceability
+    walk) and, from SI-H, AI rows are PROPOSED until a PM/PL confirms or dismisses them."""
+
+    __tablename__ = "change_impacts"
+    __table_args__ = (UniqueConstraint("change_request_id", "target_type", "target_id", name="uq_change_impact"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    change_request_id: Mapped[str] = mapped_column(ForeignKey("change_requests.id", ondelete="CASCADE"), index=True)
+    target_type: Mapped[str] = mapped_column(String(20))
+    target_id: Mapped[str] = mapped_column(String(32))
+    impact_kind: Mapped[str] = mapped_column(String(20))  # MODIFY | ADD | REMOVE | RETEST | RESCHEDULE | REVIEW
+    description: Mapped[str] = mapped_column(Text, default="")
+    origin: Mapped[str] = mapped_column(String(10))  # USER | RULE | AI
+    depth: Mapped[int] = mapped_column(Integer, default=0)  # 0 = named by the user
+    confidence: Mapped[float | None] = mapped_column(Float, nullable=True)
+    evidence: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="PROPOSED")  # PROPOSED | CONFIRMED | DISMISSED | SUPERSEDED
+    confirmed_by: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

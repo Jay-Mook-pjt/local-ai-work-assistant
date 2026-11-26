@@ -35,6 +35,7 @@ class ApprovalError(Exception):
 class Handler:
     apply: Callable[[Session, ApprovalRequest, dict | None], None]  # (db, request, user edits) — must not commit
     fingerprint: Callable[[Session, ApprovalRequest], Any] | None = None
+    permission: str | None = None  # SI-D: project permission (app.core.access) needed to decide a request of this kind
 
 
 HANDLERS: dict[str, Handler] = {}
@@ -87,6 +88,7 @@ def decide(db: Session, request_id: str, *, approve: bool, user: str, note: str 
             db.commit()
             audit.record(db, "APPROVAL_STALE", actor=user, target_type="approval_request", target_id=req.id, project_id=req.project_id, ip=ip)
             raise ApprovalError("요청 이후 대상이 바뀌어 승인할 수 없습니다. 새로 확인하세요.", 409)
+        req.decided_by, req.decision_note = user, note  # the handler may record who approved (SI-E)
         try:
             h.apply(db, req, edits)
         except ApprovalError:

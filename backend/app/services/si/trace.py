@@ -17,7 +17,9 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.models import ActionItem, Meeting, MeetingRelation, ProjectDecision, ProjectIssue, TaskMention, TraceabilityLink, utcnow
+from app.models import (
+    ActionItem, ChangeRequest, Meeting, MeetingRelation, ProjectDecision, ProjectIssue, Requirement, TaskMention, TraceabilityLink, WbsDependency, WbsItem, utcnow,
+)
 from app.services.si import SIError
 
 OBJECT_TYPES = ("REQUIREMENT", "CHANGE_REQUEST", "WBS", "TASK", "MEETING", "DECISION", "ISSUE", "DELIVERABLE", "TEST_CASE", "TEST_RESULT", "DEFECT")
@@ -88,8 +90,29 @@ def _issue(db: Session, oid: str) -> Obj | None:
     return Obj("ISSUE", i.id, i.project_id, _clip(i.issue_title)) if i else None
 
 
-# Types whose tables do not exist yet (REQUIREMENT, WBS, …) are registered by their phase.
-RESOLVERS: dict[str, Callable[[Session, str], Obj | None]] = {"MEETING": _meeting, "TASK": _task, "DECISION": _decision, "ISSUE": _issue}
+def _wbs(db: Session, oid: str) -> Obj | None:
+    w = db.get(WbsItem, oid)
+    if w is None or w.deleted_at is not None:
+        return None
+    return Obj("WBS", w.id, w.project_id, _clip(w.title), w.planned_end.isoformat() if w.planned_end else None)
+
+
+def _requirement(db: Session, oid: str) -> Obj | None:
+    r = db.get(Requirement, oid)
+    return Obj("REQUIREMENT", r.id, r.project_id, _clip(f"{r.req_code} {r.title}")) if r is not None and r.deleted_at is None else None
+
+
+def _change_request(db: Session, oid: str) -> Obj | None:
+    c = db.get(ChangeRequest, oid)
+    return Obj("CHANGE_REQUEST", c.id, c.project_id, _clip(f"{c.cr_code} {c.title}")) if c is not None and c.deleted_at is None else None
+
+
+# Types whose tables do not exist yet (DELIVERABLE, TEST_CASE, …) are registered by their phase.
+RESOLVERS: dict[str, Callable[[Session, str], Obj | None]] = {"MEETING": _meeting, "TASK": _task, "DECISION": _decision, "ISSUE": _issue, "WBS": _wbs,
+                                                              "REQUIREMENT": _requirement, "CHANGE_REQUEST": _change_request}
+# Kept in the WBS itself (action_items.wbs_item_id, wbs_dependencies): shown as derived links, never stored twice.
+MANAGED_ELSEWHERE = {("TASK", "IMPLEMENTS", "WBS"): "회의 업무와 WBS 작업의 연결은 WBS 화면에서 관리합니다.",
+                     ("WBS", "DEPENDS_ON", "WBS"): "WBS 작업 사이의 선후행은 WBS 화면에서 관리합니다."}
 
 
 def register_type(type_: str, resolver: Callable[[Session, str], Obj | None]) -> None:
@@ -112,9 +135,16 @@ def _obj_out(o: Obj) -> dict:
 def _derived(db: Session, o: Obj) -> list[tuple[str, str, str, str, str]]:
     """(source_type, source_id, relation, target_type, target_id) already expressed by existing columns."""
     out: list[tuple[str, str, str, str, str]] = []
+    if o.type == "WBS":
+        for d in db.scalars(select(WbsDependency).where(WbsDependency.deleted_at.is_(None), or_(WbsDependency.predecessor_id == o.id, WbsDependency.successor_id == o.id))):
+            out.append(("WBS", d.successor_id, "DEPENDS_ON", "WBS", d.predecessor_id))
+        for tid in db.scalars(select(ActionItem.id).where(ActionItem.wbs_item_id == o.id)):
+            out.append(("TASK", tid, "IMPLEMENTS", "WBS", o.id))
     if o.type == "TASK":
         a = db.get(ActionItem, o.id)
         out.append(("TASK", a.id, "DERIVED_FROM", "MEETING", a.meeting_id))
+        if a.wbs_item_id:
+            out.append(("TASK", a.id, "IMPLEMENTS", "WBS", a.wbs_item_id))
         if a.related_action_item_id:
             out.append(("TASK", a.id, "RELATED_TO", "TASK", a.related_action_item_id))
         for rid in db.scalars(select(ActionItem.id).where(ActionItem.related_action_item_id == a.id)):
@@ -208,6 +238,8 @@ def validate(db: Session, project_id: str, source_type: str, source_id: str, rel
             raise SIError(f"아직 연결할 수 없는 유형입니다: {TYPE_LABEL[t]}", 422)
     if relation not in RELATIONS:
         raise SIError(f"알 수 없는 관계입니다: {relation}", 422)
+    if (source_type, relation, target_type) in MANAGED_ELSEWHERE:
+        raise SIError(MANAGED_ELSEWHERE[(source_type, relation, target_type)], 422)
     if not allowed(source_type, relation, target_type):
         raise SIError(f"{TYPE_LABEL[source_type]} → {TYPE_LABEL[target_type]} 사이에는 '{RELATION_LABEL[relation]}' 관계를 만들 수 없습니다.", 422)
     if (source_type, source_id) == (target_type, target_id):
@@ -363,3 +395,57 @@ def link_out(link: TraceabilityLink) -> dict:
             "target_id": link.target_id, "relation_type": link.relation_type, "created_at": link.created_at.isoformat(), "created_by": link.created_by,
             "evidence_reference": link.evidence_reference, "confidence": link.confidence, "approval_status": link.approval_status, "origin": link.origin,
             "note": link.note, "decided_by": link.decided_by, "decided_at": link.decided_at.isoformat() if link.decided_at else None}
+
+
+def add_confirmed(db: Session, project_id: str, *, source: tuple[str, str], relation: str, target: tuple[str, str], by: str, note: str | None = None) -> bool:
+    """For flows that already have the user's decision (an approved change request): validates and adds a
+    CONFIRMED link WITHOUT committing (the caller's transaction). False when it exists already / is derived."""
+    try:
+        src, tgt = validate(db, project_id, source[0], source[1], relation, target[0], target[1])
+    except SIError as exc:
+        if exc.status_code == 409:
+            return False
+        raise
+    src, tgt = _canonical(src, relation, tgt)
+    row = db.scalar(select(TraceabilityLink).where(
+        TraceabilityLink.project_id == project_id, TraceabilityLink.source_type == src.type, TraceabilityLink.source_id == src.id,
+        TraceabilityLink.target_type == tgt.type, TraceabilityLink.target_id == tgt.id, TraceabilityLink.relation_type == relation))
+    if row is not None and row.deleted_at is None and row.approval_status != "REJECTED":
+        if row.approval_status == "PROPOSED":
+            row.approval_status, row.decided_by, row.decided_at = "CONFIRMED", by, utcnow()
+            return True
+        return False
+    if row is None:
+        db.add(TraceabilityLink(project_id=project_id, source_type=src.type, source_id=src.id, target_type=tgt.type, target_id=tgt.id,
+                                relation_type=relation, created_by=by, origin="USER", approval_status="CONFIRMED", note=note))
+    else:
+        row.deleted_at, row.approval_status, row.origin, row.created_by, row.created_at, row.note = None, "CONFIRMED", "USER", by, utcnow(), note
+    return True
+
+
+def objects(db: Session, project_id: str, type_: str, q: str | None = None, limit: int = 200) -> list[dict]:
+    """Objects of one type in the project, for choosing a link target."""
+    rows: list[Obj] = []
+    if type_ == "MEETING":
+        rows = [_meeting(db, i) for i in db.scalars(select(Meeting.id).where(Meeting.project_id == project_id).order_by(Meeting.meeting_date.desc()))]
+    elif type_ == "TASK":
+        mids = select(Meeting.id).where(Meeting.project_id == project_id)
+        rows = [_task(db, i) for i in db.scalars(select(ActionItem.id).where(ActionItem.meeting_id.in_(mids)))]
+    elif type_ == "DECISION":
+        rows = [_decision(db, i) for i in db.scalars(select(ProjectDecision.id).where(ProjectDecision.project_id == project_id))]
+    elif type_ == "ISSUE":
+        rows = [_issue(db, i) for i in db.scalars(select(ProjectIssue.id).where(ProjectIssue.project_id == project_id))]
+    elif type_ == "WBS":
+        rows = [_wbs(db, i) for i in db.scalars(select(WbsItem.id).where(WbsItem.project_id == project_id, WbsItem.deleted_at.is_(None)).order_by(WbsItem.seq))]
+    elif type_ == "REQUIREMENT":
+        rows = [_requirement(db, i) for i in db.scalars(select(Requirement.id).where(Requirement.project_id == project_id, Requirement.deleted_at.is_(None))
+                                                       .order_by(Requirement.req_no))]
+    elif type_ == "CHANGE_REQUEST":
+        rows = [_change_request(db, i) for i in db.scalars(select(ChangeRequest.id).where(ChangeRequest.project_id == project_id, ChangeRequest.deleted_at.is_(None))
+                                                          .order_by(ChangeRequest.cr_no))]
+    else:
+        raise SIError(f"아직 연결할 수 없는 유형입니다: {TYPE_LABEL.get(type_, type_)}", 422)
+    out = [_obj_out(o) for o in rows if o is not None]
+    if q and q.strip():
+        out = [o for o in out if q.strip().lower() in o["label"].lower()]
+    return out[:limit]

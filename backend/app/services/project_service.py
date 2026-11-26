@@ -159,8 +159,20 @@ def delete_preview(db: Session, project_id: str) -> ProjectDeletePreview:
         relations_deleted=count(MeetingRelation, MeetingRelation.project_id),
         memories_deleted=count(ProjectMemory, ProjectMemory.project_id),
         documents_unlinked=count(KnowledgeDocument, KnowledgeDocument.project_id),
+        blocked_reason=_delete_blocker(db, p.id),
         confirm_with=p.project_code,
     )
+
+
+def _delete_blocker(db: Session, project_id: str) -> str | None:
+    """SI-E: requirements and change requests are contract records — never removed with a project (deleted ones count too)."""
+    from app.models import ChangeRequest, Requirement  # noqa: PLC0415
+
+    n_req = db.scalar(select(func.count()).select_from(Requirement).where(Requirement.project_id == project_id)) or 0
+    n_cr = db.scalar(select(func.count()).select_from(ChangeRequest).where(ChangeRequest.project_id == project_id)) or 0
+    if n_req or n_cr:
+        return f"요구사항 {n_req}건·변경 요청 {n_cr}건이 있어 삭제할 수 없습니다. 프로젝트를 보관하세요(기록은 모두 유지됩니다)."
+    return None
 
 
 def delete(db: Session, project_id: str, confirm_code: str | None) -> int:
@@ -172,6 +184,8 @@ def delete(db: Session, project_id: str, confirm_code: str | None) -> int:
     p = get(db, project_id)
     if (confirm_code or "").strip() != p.project_code:
         raise ProjectError("삭제하려면 프로젝트 코드를 정확히 입력하세요. 회의록은 삭제되지 않고 프로젝트 연결만 해제됩니다.", 409)
+    if (blocked := _delete_blocker(db, p.id)) is not None:
+        raise ProjectError(blocked, 409)
     unlinked = db.execute(update(Meeting).where(Meeting.project_id == p.id).values(project_id=None)).rowcount
     db.execute(update(ActionItem).where(ActionItem.project_id == p.id).values(project_id=None))
     knowledge_index.unlink_project(db, p.id)  # work documents are kept, only unlinked (PHASE F)

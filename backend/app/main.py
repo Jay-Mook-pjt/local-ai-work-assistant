@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import analysis, audio, auth as auth_api, briefings, chat, decision_threads, findings as findings_api, documents, emails, glossary, governance, health, intelligence, jobs, knowledge, mail as mail_api, meetings, projects, reports, risks, workflows, settings as settings_api, si_projects, tasks
+from app.api import analysis, audio, auth as auth_api, briefings, chat, decision_threads, findings as findings_api, documents, emails, glossary, governance, health, intelligence, jobs, knowledge, mail as mail_api, meetings, projects, reports, risks, workflows, settings as settings_api, si_projects, si_req, si_wbs, tasks
 from app.config import get_settings
 from app.core import access
 from app.core.security import AuthMiddleware
@@ -46,5 +46,5 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-for r in (health.router, meetings.router, audio.router, analysis.router, jobs.router, settings_api.router, documents.router, emails.router, glossary.router, projects.router, auth_api.router, governance.router, tasks.router, knowledge.router, chat.router, reports.router, mail_api.router, workflows.router, briefings.router, findings_api.router, decision_threads.router, risks.router, intelligence.router, si_projects.router):
+for r in (health.router, meetings.router, audio.router, analysis.router, jobs.router, settings_api.router, documents.router, emails.router, glossary.router, projects.router, auth_api.router, governance.router, tasks.router, knowledge.router, chat.router, reports.router, mail_api.router, workflows.router, briefings.router, findings_api.router, decision_threads.router, risks.router, intelligence.router, si_projects.router, si_wbs.router, si_req.router):
     app.include_router(r)

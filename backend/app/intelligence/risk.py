@@ -10,6 +10,8 @@ change in the settings screen (app_settings "risk_thresholds"):
     LONG_UNDECIDED          an open issue / an unconfirmed decision kept N days (issues, PI-5 decision threads)
     REPEATED_DELAY          the same unfinished work talked about in N meetings (PI-3 RULE findings DELAYED·MENTION)
     CONFLICTING_REQUIREMENT decisions that disagree without a change word, unresolved for N days (PI-5 thread state CONFLICT)
+    SCHEDULE_DELAY          a WBS task past its planned end by N days, not done (SI-D; a record, so it is judged
+                            even before `min_meetings` meetings are held)
 
 value ≥ low → LOW, ≥ medium → MEDIUM, ≥ high → HIGH. '판단 보류' (UNDETERMINED) instead of a level when the
 evidence is not enough: fewer held meetings than `min_meetings`, records that contradict each other
@@ -53,13 +55,16 @@ from app.services.task import CLOSED
 log = logging.getLogger(__name__)
 
 SETTING = "risk_thresholds"
-TYPES = ("REPEATED_ISSUE", "REPEATED_RESCHEDULE", "LONG_OPEN", "NO_ASSIGNEE", "LONG_UNDECIDED", "REPEATED_DELAY", "CONFLICTING_REQUIREMENT")
+TYPES = ("REPEATED_ISSUE", "REPEATED_RESCHEDULE", "LONG_OPEN", "NO_ASSIGNEE", "LONG_UNDECIDED", "REPEATED_DELAY", "CONFLICTING_REQUIREMENT", "SCHEDULE_DELAY")
+RECORD_TYPES = {"SCHEDULE_DELAY"}  # measured on planned dates, not on meetings: not held back by min_meetings
 LABEL = {"REPEATED_ISSUE": "동일 이슈 반복", "REPEATED_RESCHEDULE": "일정 반복 변경", "LONG_OPEN": "장기 미완료", "NO_ASSIGNEE": "담당자 미지정",
-         "LONG_UNDECIDED": "미결 사항 장기 유지", "REPEATED_DELAY": "같은 업무 반복 지연", "CONFLICTING_REQUIREMENT": "상충 요구사항"}
+         "LONG_UNDECIDED": "미결 사항 장기 유지", "REPEATED_DELAY": "같은 업무 반복 지연", "CONFLICTING_REQUIREMENT": "상충 요구사항",
+         "SCHEDULE_DELAY": "WBS 일정 지연"}
 UNIT = {"REPEATED_ISSUE": "회", "REPEATED_RESCHEDULE": "회", "LONG_OPEN": "일", "NO_ASSIGNEE": "일", "LONG_UNDECIDED": "일", "REPEATED_DELAY": "회",
-        "CONFLICTING_REQUIREMENT": "일"}
+        "CONFLICTING_REQUIREMENT": "일", "SCHEDULE_DELAY": "일"}
 MEASURE = {"REPEATED_ISSUE": "언급된 회의 수", "REPEATED_RESCHEDULE": "일정 변경 횟수", "LONG_OPEN": "처음 언급 후 지난 날", "NO_ASSIGNEE": "담당자 없이 지난 날",
-           "LONG_UNDECIDED": "미결로 지난 날", "REPEATED_DELAY": "미완료로 언급된 회의 수", "CONFLICTING_REQUIREMENT": "충돌 후 지난 날"}
+           "LONG_UNDECIDED": "미결로 지난 날", "REPEATED_DELAY": "미완료로 언급된 회의 수", "CONFLICTING_REQUIREMENT": "충돌 후 지난 날",
+           "SCHEDULE_DELAY": "계획 종료일이 지난 날"}
 DEFAULTS: dict = {
     "min_meetings": 2,
     "REPEATED_ISSUE": {"enabled": True, "low": 2, "medium": 3, "high": 4},
@@ -69,6 +74,7 @@ DEFAULTS: dict = {
     "LONG_UNDECIDED": {"enabled": True, "low": 14, "medium": 30, "high": 60},
     "REPEATED_DELAY": {"enabled": True, "low": 3, "medium": 4, "high": 5},
     "CONFLICTING_REQUIREMENT": {"enabled": True, "low": 0, "medium": 7, "high": 14},
+    "SCHEDULE_DELAY": {"enabled": True, "low": 1, "medium": 7, "high": 14},
 }
 COUNT_TYPES = {"REPEATED_ISSUE", "REPEATED_RESCHEDULE", "REPEATED_DELAY"}  # a repetition needs at least 2
 MAX_VALUE = 365
@@ -364,6 +370,25 @@ def _decision_signals(db: Session, d: _Data, t: dict) -> list[Sig]:
     return out
 
 
+def _wbs_signals(db: Session, d: _Data, t: dict) -> list[Sig]:
+    """SI-D: WBS tasks / milestones past their planned end and not done (app.services.si.wbs decides 'overdue')."""
+    if not t["SCHEDULE_DELAY"]["enabled"]:
+        return []
+    from app.services.si import wbs  # noqa: PLC0415
+
+    out = []
+    for n, days in wbs.overdue_leaves(db, d.project_id, d.today):
+        it = n.item
+        what = "마일스톤" if it.kind == "MILESTONE" else "작업"
+        text = f"WBS {n.code} {what} '{it.title}': 계획 종료 {it.planned_end.isoformat()}, 진행률 {round(n.progress)}%, 상태 {wbs.STATUS_LABEL[it.status]}"
+        out.append(Sig("SCHEDULE_DELAY", "WBS", it.id, it.title, days,
+                       f"WBS {n.code} '{it.title}'의 계획 종료일이 {days}일 지났습니다 (진행률 {round(n.progress)}%).",
+                       evidence=[{"meeting_id": None, "meeting_title": None, "date": it.planned_end.isoformat(), "text": text, "timestamp": None}],
+                       metrics={"code": n.code, "planned_end": it.planned_end.isoformat(), "progress": round(n.progress)},
+                       link=f"/projects/{d.project_id}?tab=wbs"))
+    return out
+
+
 def detect(db: Session, project_id: str, today: date | None = None) -> tuple[list[tuple[Sig, str]], dict]:
     """[(signal, level)] above the thresholds + facts about the judgement. Writes nothing (but decision threads may be rebuilt)."""
     from app.intelligence import decisions, engine  # noqa: PLC0415
@@ -373,13 +398,13 @@ def detect(db: Session, project_id: str, today: date | None = None) -> tuple[lis
     t = thresholds(db)
     d = _load(db, project_id, today)
     judged = len(d.held) >= t["min_meetings"]
-    sigs = _task_signals(db, d, t) + _issue_signals(db, d, t) + _decision_signals(db, d, t)
+    sigs = _task_signals(db, d, t) + _issue_signals(db, d, t) + _decision_signals(db, d, t) + _wbs_signals(db, d, t)
     out: list[tuple[Sig, str]] = []
     for s in sigs:
         lv = level_of(s.value, t[s.type])
         if lv is None:
             continue
-        if not judged:
+        if not judged and s.type not in RECORD_TYPES:
             s.undetermined = f"회의 기록이 {len(d.held)}회뿐이라(기준 {t['min_meetings']}회 이상) 위험도를 정하지 않았습니다."
         out.append((s, "UNDETERMINED" if s.undetermined else lv))
     return out, {"judged": judged, "meetings_held": len(d.held), "min_meetings": t["min_meetings"], "today": today.isoformat()}
@@ -421,7 +446,9 @@ def sync(db: Session, project_id: str, today: date | None = None) -> dict:
 
 def _extra(db: Session, project_id: str) -> str:
     n, latest = db.execute(select(func.count(), func.max(DecisionThread.updated_at)).where(DecisionThread.project_id == project_id)).one()
-    return f"{thresholds_hash(thresholds(db))}:{n}:{latest.isoformat() if latest else '-'}"
+    from app.services.si import wbs  # noqa: PLC0415
+
+    return f"{thresholds_hash(thresholds(db))}:{n}:{latest.isoformat() if latest else '-'}:wbs={wbs.state_key(db, project_id)}"
 
 
 def refresh(db: Session, project_id: str, today: date | None = None) -> dict:
@@ -438,7 +465,7 @@ def overall(rows: list[RiskSignal], facts: dict) -> dict:
     """The project's level from its OPEN signals ('판단 보류' signals do not count towards it)."""
     open_ = [r for r in rows if r.status == "OPEN"]
     by = {lv: sum(1 for r in open_ if r.level == lv) for lv in ("HIGH", "MEDIUM", "LOW", "UNDETERMINED")}
-    if not facts["judged"]:
+    if not facts["judged"] and not (by["HIGH"] or by["MEDIUM"] or by["LOW"]):  # only record-based signals (SCHEDULE_DELAY) can be judged early
         lv = "UNDETERMINED"
         reason = f"회의 기록이 {facts['meetings_held']}회뿐이라 위험도를 정하지 않았습니다. 회의가 {facts['min_meetings']}회 이상 쌓이면 판단합니다."
     elif by["HIGH"]:
@@ -454,6 +481,8 @@ def overall(rows: list[RiskSignal], facts: dict) -> dict:
         lv, reason = "NONE", "기준값을 넘는 위험 신호가 없습니다."
     if facts["judged"] and by["UNDETERMINED"] and lv != "UNDETERMINED":
         reason += f" 근거가 부족한 '판단 보류' {by['UNDETERMINED']}건은 위험도에 넣지 않았습니다."
+    if not facts["judged"] and lv != "UNDETERMINED":
+        reason += f" 회의 기록에서 찾는 신호는 회의가 {facts['min_meetings']}회 이상 쌓이면 판단합니다 (지금 {facts['meetings_held']}회)."
     return {"level": lv, "label": LEVEL_LABEL[lv], "reason": reason, "counts": by}
 
 
