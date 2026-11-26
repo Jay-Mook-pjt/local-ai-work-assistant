@@ -38,7 +38,7 @@ export const ORIGIN_LABEL: Record<string, string> = { USER: "사용자 지정", 
 /** Relations a `source` object may start, and for each the target types — from the server's rule table (available types only). */
 export function relationOptions(rules: TraceRules, source: ObjType): { relation: string; label: string; targets: ObjType[] }[] {
   const avail = new Set(rules.types.filter((t) => t.available).map((t) => t.type));
-  const managedElsewhere = new Set(["TASK>IMPLEMENTS>WBS", "WBS>DEPENDS_ON>WBS"]);
+  const managedElsewhere = new Set(["TASK>IMPLEMENTS>WBS", "WBS>DEPENDS_ON>WBS", "TEST_RESULT>VALIDATES>TEST_CASE", "DEFECT>DERIVED_FROM>TEST_RESULT"]);
   return rules.relations
     .map((r) => ({
       relation: r.relation,
@@ -63,6 +63,10 @@ const REQ_FIELD: Record<string, string> = {
   title: "제목", description: "설명", acceptance_criteria: "인수 기준", category: "분류", priority: "우선순위", status: "상태", owner_user_id: "담당자",
   owner_name: "담당자(이름)", current_version: "버전", deleted_at: "삭제", reason: "사유", cr_type: "유형", before_text: "변경 전", after_text: "변경 후",
   requester_name: "요청자", requested_at: "요청일", estimated_days: "추가 일수", analysis: "영향 분석", impact: "영향 추가", impact_status: "영향 확정/제외",
+  // SI-I
+  precondition: "사전 조건", steps: "수행 절차", expected: "기대 결과", test_level: "테스트 단계", name: "이름", planned_start: "시작 예정", planned_end: "종료 예정",
+  case_added: "케이스 추가", case_removed: "케이스 제외", result: "결과", severity: "심각도", steps_to_reproduce: "재현 절차", assignee_user_id: "담당자",
+  assignee_name: "담당자(이름)", reopen_count: "재발생 횟수",
 };
 export const fieldLabel = (f: string) => REQ_FIELD[f] ?? f;
 export const SOURCE_LABEL: Record<string, string> = { USER: "", APPROVAL: "승인", CHANGE_REQUEST: "변경 요청", SYSTEM: "시스템", BASELINE: "기준 확정" };

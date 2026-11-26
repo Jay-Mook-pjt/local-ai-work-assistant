@@ -18,7 +18,8 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    ActionItem, ChangeRequest, Deliverable, Meeting, MeetingRelation, ProjectDecision, ProjectIssue, Requirement, TaskMention, TraceabilityLink, WbsDependency, WbsItem, utcnow,
+    ActionItem, ChangeRequest, Defect, Deliverable, Meeting, MeetingRelation, ProjectDecision, ProjectIssue, Requirement, TaskMention, TestCase, TestResult,
+    TestRun, TraceabilityLink, WbsDependency, WbsItem, utcnow,
 )
 from app.services.si import SIError
 
@@ -112,13 +113,39 @@ def _deliverable(db: Session, oid: str) -> Obj | None:
     return Obj("DELIVERABLE", d.id, d.project_id, _clip(d.title), d.due_date.isoformat() if d.due_date else None) if d is not None and d.deleted_at is None else None
 
 
-# Types whose tables do not exist yet (TEST_CASE, …) are registered by their phase.
+def _test_case(db: Session, oid: str) -> Obj | None:
+    c = db.get(TestCase, oid)
+    return Obj("TEST_CASE", c.id, c.project_id, _clip(f"{c.tc_code} {c.title}")) if c is not None and c.deleted_at is None else None
+
+
+_RESULT_LABEL = {"PASS": "통과", "FAIL": "실패", "BLOCKED": "차단", "NOT_RUN": "미실행"}
+
+
+def _test_result(db: Session, oid: str) -> Obj | None:
+    r = db.get(TestResult, oid)
+    if r is None or r.executed_at is None:  # a plan row (never executed) is not an object of its own
+        return None
+    run, c = db.get(TestRun, r.test_run_id), db.get(TestCase, r.test_case_id)
+    if run is None or run.deleted_at is not None or c is None:
+        return None
+    return Obj("TEST_RESULT", r.id, r.project_id, _clip(f"{c.tc_code} · {run.name} {r.attempt}회차 {_RESULT_LABEL[r.result]}"), r.executed_at.date().isoformat())
+
+
+def _defect(db: Session, oid: str) -> Obj | None:
+    d = db.get(Defect, oid)
+    return Obj("DEFECT", d.id, d.project_id, _clip(f"{d.df_code} {d.title}")) if d is not None and d.deleted_at is None else None
+
+
 RESOLVERS: dict[str, Callable[[Session, str], Obj | None]] = {"MEETING": _meeting, "TASK": _task, "DECISION": _decision, "ISSUE": _issue, "WBS": _wbs,
                                                               "REQUIREMENT": _requirement, "CHANGE_REQUEST": _change_request,
-                                                              "DELIVERABLE": _deliverable}
-# Kept in the WBS itself (action_items.wbs_item_id, wbs_dependencies): shown as derived links, never stored twice.
+                                                              "DELIVERABLE": _deliverable, "TEST_CASE": _test_case, "TEST_RESULT": _test_result,
+                                                              "DEFECT": _defect}
+# Kept in the objects themselves (action_items.wbs_item_id, wbs_dependencies, test_results.test_case_id, defects.found_in_result_id):
+# shown as derived links, never stored twice.
 MANAGED_ELSEWHERE = {("TASK", "IMPLEMENTS", "WBS"): "회의 업무와 WBS 작업의 연결은 WBS 화면에서 관리합니다.",
-                     ("WBS", "DEPENDS_ON", "WBS"): "WBS 작업 사이의 선후행은 WBS 화면에서 관리합니다."}
+                     ("WBS", "DEPENDS_ON", "WBS"): "WBS 작업 사이의 선후행은 WBS 화면에서 관리합니다.",
+                     ("TEST_RESULT", "VALIDATES", "TEST_CASE"): "테스트 결과와 케이스의 연결은 테스트 차수에서 결과를 기록할 때 생깁니다.",
+                     ("DEFECT", "DERIVED_FROM", "TEST_RESULT"): "결함을 발견한 테스트 결과는 결함 등록 때 지정합니다."}
 
 
 def register_type(type_: str, resolver: Callable[[Session, str], Obj | None]) -> None:
@@ -173,6 +200,18 @@ def _derived(db: Session, o: Obj) -> list[tuple[str, str, str, str, str]]:
             out.append(("ISSUE", i.id, "RELATED_TO", "ISSUE", i.related_issue_id))
         for nid in db.scalars(select(ProjectIssue.id).where(ProjectIssue.related_issue_id == i.id)):
             out.append(("ISSUE", nid, "RELATED_TO", "ISSUE", i.id))
+    elif o.type == "TEST_CASE":
+        for rid in db.scalars(select(TestResult.id).where(TestResult.test_case_id == o.id, TestResult.executed_at.is_not(None))):
+            out.append(("TEST_RESULT", rid, "VALIDATES", "TEST_CASE", o.id))
+    elif o.type == "TEST_RESULT":
+        r = db.get(TestResult, o.id)
+        out.append(("TEST_RESULT", r.id, "VALIDATES", "TEST_CASE", r.test_case_id))
+        for did in db.scalars(select(Defect.id).where(Defect.found_in_result_id == r.id)):
+            out.append(("DEFECT", did, "DERIVED_FROM", "TEST_RESULT", r.id))
+    elif o.type == "DEFECT":
+        d = db.get(Defect, o.id)
+        if d.found_in_result_id:
+            out.append(("DEFECT", d.id, "DERIVED_FROM", "TEST_RESULT", d.found_in_result_id))
     elif o.type == "MEETING":
         for tid in db.scalars(select(ActionItem.id).where(ActionItem.meeting_id == o.id)):
             out.append(("TASK", tid, "DERIVED_FROM", "MEETING", o.id))

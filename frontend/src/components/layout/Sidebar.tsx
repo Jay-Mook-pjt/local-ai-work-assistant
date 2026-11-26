@@ -25,6 +25,7 @@ const GROUPS: { title?: string; items: NavItem[] }[] = [
       { href: "/requirements", label: "요구사항", icon: "check", match: (p) => p.startsWith("/requirements"), sub: true },
       { href: "/change-requests", label: "변경 요청", icon: "refresh", match: (p) => p.startsWith("/change-requests"), sub: true },
       { href: "/deliverables", label: "산출물", icon: "file", match: (p) => p.startsWith("/deliverables"), sub: true },
+      { href: "/quality", label: "테스트 · 품질", icon: "check", match: (p) => p.startsWith("/quality"), sub: true },
       { href: "/meetings", label: "회의록", icon: "meetings", match: (p) => p === "/meetings" || /^\/meetings\/(?!new)/.test(p) },
       { href: "/meetings/new", label: "새 회의록 생성", icon: "plus", match: (p) => p === "/meetings/new", sub: true },
       { href: "/tasks", label: "업무", icon: "tasks", match: (p) => p.startsWith("/tasks") },

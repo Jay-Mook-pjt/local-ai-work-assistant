@@ -18,7 +18,7 @@ from app.core.security import actor, audit_request, current_user
 from app.models import EntityHistory
 from app.agents import change_impact_agent, requirement_candidate_agent
 from app.models import Meeting
-from app.services.si import SIError, change, requirement, trace
+from app.services.si import SIError, change, quality, requirement, trace
 
 router = APIRouter(tags=["requirements"])
 Hex = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
@@ -141,10 +141,11 @@ def post_requirement(project_id: Hex, body: ReqIn, db: DB, request: Request) -> 
 def get_requirement(rid: Hex, db: DB, request: Request) -> dict:
     r = _req(db, request, rid, "project.view")
     u = current_user(request)
+    verification = quality.verification(db, r)
     moves = []
     for (frm, to), (perm, note) in requirement.TRANSITIONS.items():
         if frm == r.status and access.can(db, u, perm, r.project_id):
-            moves.append({"to": to, "label": requirement.STATUS_LABEL[to], "note_required": note})
+            moves.append({"to": to, "label": requirement.STATUS_LABEL[to], "note_required": note or (to == "VERIFIED" and not verification["passed"])})
     pend = requirement.pending_approval(db, r)
     try:
         links = trace.links_of(db, r.project_id, "REQUIREMENT", r.id)
@@ -156,7 +157,7 @@ def get_requirement(rid: Hex, db: DB, request: Request) -> dict:
         "can": {"edit": access.can(db, u, "req.edit", r.project_id), "approve": access.can(db, u, "req.approve", r.project_id),
                 "request_approval": r.status == "REVIEW" and pend is None and access.can(db, u, "req.edit", r.project_id),
                 "delete": r.status in ("DRAFT", "REJECTED") and access.can(db, u, "req.edit", r.project_id)},
-        "links": links,
+        "links": links, "verification": verification,
     }
 
 

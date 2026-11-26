@@ -58,7 +58,7 @@ def test_matrix_columns(client, db, g):
     assert g["W2"] not in ids(r2["development"])  # an AI proposal is not counted
     assert ids(r2["related"]) == [g["R"][0]]
     assert [r["req_code"] for r in m["rows"]] == ["REQ-001", "REQ-002", "REQ-003", "REQ-004", "REQ-005"]
-    assert m["test_available"] is False
+    assert m["test_available"] is True and rows[g["R"][0]]["test_state"] == "NO_TEST"  # SI-I: a test-phase document is not a test case
 
 
 def test_coverage_and_gaps(client, db, g):

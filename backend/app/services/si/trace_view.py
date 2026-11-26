@@ -125,16 +125,23 @@ def matrix(db: Session, project_id: str) -> dict:
         if rel == "IMPLEMENTS":
             implements_any.add((ot, oi))
         cells[rid][col].append({**o, "relation": rel, "relation_label": trace.RELATION_LABEL[rel]})
+    from app.services.si import quality  # noqa: PLC0415
+
+    tests = quality.requirement_tests(db, project_id)
     rows = []
     for r in reqs:
         c = cells[r.id]
+        t = tests.get(r.id)
         rows.append({"id": r.id, "req_code": r.req_code, "title": r.title, "status": r.status, "priority": r.priority,
                      "cells": {k: c.get(k, []) for k in ("source", "design", "development", "test", "change", "related")},
-                     "counted": r.status in COUNTED})
+                     "counted": r.status in COUNTED, "test_state": t["state"] if t else "NO_TEST",
+                     "test_state_label": t["state_label"] if t else quality.REQ_STATE_LABEL["NO_TEST"]})
     counted = [x for x in rows if x["counted"]]
     with_dev = [x for x in counted if x["cells"]["development"]]
     with_design = [x for x in counted if x["cells"]["design"]]
     with_source = [x for x in rows if x["status"] not in REQ_SKIPPED and x["cells"]["source"]]
+    with_test = [x for x in counted if x["test_state"] != "NO_TEST"]
+    test_passed = [x for x in counted if x["test_state"] == "PASS"]
     # work and design documents that implement nothing
     leaves = db.execute(select(WbsItem.id, WbsItem.title, WbsItem.parent_id).where(WbsItem.project_id == project_id, WbsItem.deleted_at.is_(None),
                                                                                   WbsItem.kind == "TASK", WbsItem.status != "CANCELLED")).all()
@@ -157,6 +164,7 @@ def matrix(db: Session, project_id: str) -> dict:
             "with_development": len(with_dev), "development_rate": pct(with_dev, counted),
             "with_design": len(with_design), "design_rate": pct(with_design, counted),
             "with_source": len(with_source), "source_rate": pct(with_source, [x for x in rows if x["status"] not in REQ_SKIPPED]),
+            "with_test": len(with_test), "test_rate": pct(with_test, counted), "test_passed": len(test_passed), "test_pass_rate": pct(test_passed, counted),
         },
         "gaps": {
             "no_development": [{"id": x["id"], "label": f"{x['req_code']} {x['title']}", "status": x["status"]} for x in counted if not x["cells"]["development"]],

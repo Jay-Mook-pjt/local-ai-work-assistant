@@ -41,8 +41,8 @@ TRANSITIONS: dict[tuple[str, str], tuple[str, bool]] = {
     ("REJECTED", "DRAFT"): ("req.edit", False),
     ("APPROVED", "IN_PROGRESS"): ("req.edit", False),
     ("IN_PROGRESS", "IMPLEMENTED"): ("req.edit", False),
-    # until test results exist (SI-I) a verification needs the user's own basis
-    ("IMPLEMENTED", "VERIFIED"): ("req.edit", True),
+    # SI-I: a passing validating test is the basis; without one the user must give their own (see transition)
+    ("IMPLEMENTED", "VERIFIED"): ("req.edit", False),
     ("IMPLEMENTED", "IN_PROGRESS"): ("req.rollback", True),
     ("VERIFIED", "IN_PROGRESS"): ("req.rollback", True),
 }
@@ -148,10 +148,28 @@ def transition(db: Session, r: Requirement, to: str, *, note: str | None, by: st
     note = (note or "").strip() or None
     if rule[1] and not note:
         raise SIError("이 상태로 바꾸려면 사유(근거)를 적으세요.", 422)
+    if to == "VERIFIED":
+        note = _verification_basis(db, r, note)
     hist.record(db, project_id=r.project_id, target_type="REQUIREMENT", target_id=r.id, field="status", old=r.status, new=to, by=by, evidence=note)
     r.status = to
     db.commit()
     return r
+
+
+def _verification_basis(db: Session, r: Requirement, note: str | None) -> str:
+    """SI-I (design §4-1): verified = a validating test case whose latest result is PASS and none FAIL. Otherwise the user's reason
+    is required (and recorded as such)."""
+    from app.services.si import quality  # noqa: PLC0415
+
+    v = quality.verification(db, r)
+    if v["passed"]:
+        basis = "검증 테스트 통과: " + ", ".join(c["tc_code"] for c in v["cases"] if c["latest_result"] == "PASS")
+        return f"{basis} — {note}" if note else basis
+    if not note:
+        why = {"NO_TEST": "연결된 검증 테스트 케이스가 없습니다", "FAIL": "최근 결과가 실패인 검증 테스트가 있습니다",
+               "BLOCKED": "검증 테스트가 차단 상태입니다", "NOT_RUN": "검증 테스트를 아직 수행하지 않았습니다"}[v["state"]]
+        raise SIError(f"{why}. 테스트 없이 검증 완료로 바꾸려면 사유(근거)를 적으세요.", 422)
+    return f"테스트 통과 없이 검증 ({v['state_label']}): {note}"
 
 
 def delete(db: Session, r: Requirement, *, by: str) -> None:

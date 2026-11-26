@@ -894,7 +894,7 @@ class IntelCache(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
 
 
-from app.models.si import (  # noqa: E402, F401  (SI-C/D/E)
-    ChangeImpact, ChangeRequest, Deliverable, DeliverableType, DeliverableVersion, EntityHistory, Organization, ProjectMember, ProjectPhase, Requirement,
-    RequirementVersion, TraceabilityLink, WbsDependency, WbsItem,
+from app.models.si import (  # noqa: E402, F401  (SI-C/D/E/F/I)
+    ChangeImpact, ChangeRequest, Defect, Deliverable, DeliverableType, DeliverableVersion, EntityHistory, Organization, ProjectMember, ProjectPhase,
+    Requirement, RequirementVersion, TestCase, TestResult, TestRun, TraceabilityLink, WbsDependency, WbsItem,
 )

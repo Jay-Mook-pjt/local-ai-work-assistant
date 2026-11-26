@@ -108,6 +108,21 @@ function ProjectCard({ r }: { r: PortfolioRow }) {
           {r.trace.proposed_links > 0 && <span className="text-amber-700 dark:text-amber-400"> · 확정 대기 연결 {r.trace.proposed_links}</span>}
         </p>
       )}
+      {(r.quality.cases > 0 || r.quality.open_defects > 0) && (
+        <p className="text-xs">
+          <Link href={`/projects/${r.id}?tab=quality`} className="hover:text-indigo-600">
+            테스트 커버리지 <b className="tabular-nums">{r.quality.coverage === null ? "-" : `${Math.round(r.quality.coverage * 100)}%`}</b> · 통과{" "}
+            <b className="tabular-nums">{r.quality.pass_rate === null ? "-" : `${Math.round(r.quality.pass_rate * 100)}%`}</b>
+          </Link>
+          {r.quality.open_defects > 0 && (
+            <span className={r.quality.critical_open ? "text-red-700 dark:text-red-400" : "muted"}>
+              {" "}
+              · 미해결 결함 {r.quality.open_defects}
+              {r.quality.critical_open > 0 && ` (치명 ${r.quality.critical_open})`}
+            </span>
+          )}
+        </p>
+      )}
       {(r.deliverables.total > 0 || r.deliverables.missing > 0) && (
         <p className="text-xs">
           <Link href={`/projects/${r.id}?tab=deliverables`} className="hover:text-indigo-600">

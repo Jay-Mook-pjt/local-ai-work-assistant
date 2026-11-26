@@ -30,6 +30,7 @@ ROLE_LABEL = {"ADMIN": "관리자", "PM": "PM", "PL": "PL", "MEMBER": "구성원
 _ALL = frozenset(PROJECT_ROLES)
 _PM = frozenset({"PM"})
 _PM_PL = frozenset({"PM", "PL"})
+_TEST = frozenset({"PM", "PL", "TESTER"})
 
 # permission → project roles that have it (ADMIN has all). Later phases add their own entries.
 PERMISSIONS: dict[str, frozenset[str]] = {
@@ -54,6 +55,9 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "deliv.edit": _PM_PL,  # register / edit / delete deliverables, record the submission
     "deliv.upload": _ALL,  # add a file version
     "deliv.approve": _PM,  # besides the deliverable's named approver
+    "test.manage": _TEST,  # test cases, test runs (plans)
+    "test.record": _ALL,  # record a result, register a defect
+    "defect.manage": _TEST,  # triage, verify, close, reopen defects (the assignee works on their own)
 }
 PERMISSION_LABEL = {
     "project.view": "프로젝트 조회",
@@ -77,6 +81,9 @@ PERMISSION_LABEL = {
     "deliv.edit": "산출물 등록·관리",
     "deliv.upload": "산출물 파일 올리기",
     "deliv.approve": "산출물 승인 (지정 승인자 외)",
+    "test.manage": "테스트 케이스·차수 관리",
+    "test.record": "테스트 결과·결함 등록",
+    "defect.manage": "결함 분류·확인·종료",
 }
 
 

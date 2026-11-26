@@ -63,6 +63,13 @@ def _in_deliverable(db, doc_id: str) -> bool:
     return deliverable.documents_in_use(db, doc_id) > 0
 
 
+def _in_test_evidence(db, doc_id: str) -> bool:
+    """SI-I: a file attached as evidence of a test result stays with that result."""
+    from app.services.si import quality  # noqa: PLC0415
+
+    return quality.evidence_in_use(db, doc_id) > 0
+
+
 @router.post("/projects/{project_id}/documents", response_model=KnowledgeDocumentOut, status_code=status.HTTP_201_CREATED)
 def upload_document(
     project_id: Id, db: DB, request: Request, file: UploadFile = File(...),
@@ -131,6 +138,8 @@ def update_document(doc_id: Id, body: KnowledgeDocumentUpdate, db: DB, request: 
     doc = _load(db, doc_id)
     if "project_id" in body.model_fields_set and body.project_id != doc.project_id and _in_deliverable(db, doc.id):
         raise HTTPException(409, "산출물 버전으로 쓰이는 문서는 다른 프로젝트로 옮길 수 없습니다.")
+    if "project_id" in body.model_fields_set and body.project_id != doc.project_id and _in_test_evidence(db, doc.id):
+        raise HTTPException(409, "테스트 결과의 증적으로 쓰이는 문서는 다른 프로젝트로 옮길 수 없습니다.")
     before = {"title": doc.title, "project_id": doc.project_id, "meeting_id": doc.meeting_id}
     try:
         kindex.update_document(db, doc, title=body.title, project_id=body.project_id, meeting_id=body.meeting_id, fields=body.model_fields_set)
@@ -170,6 +179,8 @@ def delete_document(doc_id: Id, db: DB, request: Request) -> Response:
     doc = _load(db, doc_id)
     if _in_deliverable(db, doc.id):
         raise HTTPException(409, "산출물 버전으로 쓰이는 문서는 지울 수 없습니다. 산출물 화면에서 확인하세요.")
+    if _in_test_evidence(db, doc.id):
+        raise HTTPException(409, "테스트 결과의 증적으로 쓰이는 문서는 지울 수 없습니다. 품질 화면에서 확인하세요.")
     detail = {"title": doc.title, "filename": doc.original_filename, "sha256": doc.sha256}
     project_id = doc.project_id
     kindex.remove(db, doc)

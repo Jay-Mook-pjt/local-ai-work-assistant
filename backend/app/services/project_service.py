@@ -166,13 +166,14 @@ def delete_preview(db: Session, project_id: str) -> ProjectDeletePreview:
 
 def _delete_blocker(db: Session, project_id: str) -> str | None:
     """SI-E: requirements and change requests are contract records — never removed with a project (deleted ones count too)."""
-    from app.models import ChangeRequest, Deliverable, Requirement  # noqa: PLC0415
+    from app.models import ChangeRequest, Defect, Deliverable, Requirement, TestCase, TestRun  # noqa: PLC0415
 
-    n_req = db.scalar(select(func.count()).select_from(Requirement).where(Requirement.project_id == project_id)) or 0
-    n_cr = db.scalar(select(func.count()).select_from(ChangeRequest).where(ChangeRequest.project_id == project_id)) or 0
-    n_dl = db.scalar(select(func.count()).select_from(Deliverable).where(Deliverable.project_id == project_id)) or 0
-    if n_req or n_cr or n_dl:
-        return f"요구사항 {n_req}건·변경 요청 {n_cr}건·산출물 {n_dl}건이 있어 삭제할 수 없습니다. 프로젝트를 보관하세요(기록은 모두 유지됩니다)."
+    n = lambda m: db.scalar(select(func.count()).select_from(m).where(m.project_id == project_id)) or 0  # noqa: E731
+    n_req, n_cr, n_dl = n(Requirement), n(ChangeRequest), n(Deliverable)
+    n_test = n(TestCase) + n(TestRun) + n(Defect)  # SI-I: test records are evidence of acceptance too
+    if n_req or n_cr or n_dl or n_test:
+        parts = [f"요구사항 {n_req}건", f"변경 요청 {n_cr}건", f"산출물 {n_dl}건"] + ([f"테스트·결함 기록 {n_test}건"] if n_test else [])
+        return f"{'·'.join(parts)}이 있어 삭제할 수 없습니다. 프로젝트를 보관하세요(기록은 모두 유지됩니다)."
     return None
 
 

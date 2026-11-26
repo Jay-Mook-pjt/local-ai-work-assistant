@@ -26,7 +26,10 @@ export type Permission =
   | "cr.approve"
   | "deliv.edit"
   | "deliv.upload"
-  | "deliv.approve";
+  | "deliv.approve"
+  | "test.manage"
+  | "test.record"
+  | "defect.manage";
 
 export interface Access {
   user_id: string;
@@ -147,6 +150,7 @@ export interface PortfolioRow {
   } | null;
   deliverables: { total: number; overdue: number; missing: number; required_done: number; required_total: number };
   trace: { requirements: number; counted: number; development_rate: number | null; no_development: number; proposed_links: number };
+  quality: { coverage: number | null; pass_rate: number | null; counted: number; open_defects: number; critical_open: number; cases: number };
   issues: {
     open: number;
     repeated_unresolved: number;

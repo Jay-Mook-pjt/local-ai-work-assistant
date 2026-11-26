@@ -1,5 +1,6 @@
 // SI-E: requirements and change requests. Mirrors backend/app/api/si_req.py.
 import type { AiJob } from "@/types/ai";
+import type { Verification } from "@/types/quality";
 
 export type ReqStatus = "DRAFT" | "REVIEW" | "APPROVED" | "IN_PROGRESS" | "IMPLEMENTED" | "VERIFIED" | "REJECTED" | "DEFERRED";
 export type ReqCategory = "FUNCTIONAL" | "NON_FUNCTIONAL" | "INTERFACE" | "DATA" | "SECURITY" | "PERFORMANCE" | "OTHER";
@@ -94,6 +95,7 @@ export interface RequirementDetail extends Requirement {
   transitions: Move[];
   can: { edit: boolean; approve: boolean; request_approval: boolean; delete: boolean };
   links: LinksOf | null;
+  verification?: Verification;
 }
 
 export interface ChangeRequest {

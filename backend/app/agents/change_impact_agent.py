@@ -18,7 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.project_memory_agent import sanitize
-from app.models import ChangeImpact, ChangeRequest, Deliverable, ProjectDecision, Requirement, WbsItem, utcnow
+from app.models import ChangeImpact, ChangeRequest, Deliverable, ProjectDecision, Requirement, TestCase, WbsItem, utcnow
 from app.services import background_jobs, llm_service, prompt_service, settings_service
 from app.services.si import SIError
 from app.services.si import history as hist
@@ -62,6 +62,8 @@ def candidates(db: Session, c: ChangeRequest) -> list[dict]:
             pool.append({"type": "WBS", "id": w.id, "text": f"WBS 작업 {w.title}{when}"})
     for d in db.scalars(select(Deliverable).where(Deliverable.project_id == pid, Deliverable.deleted_at.is_(None))):
         pool.append({"type": "DELIVERABLE", "id": d.id, "text": f"산출물 {d.title}"})
+    for t in db.scalars(select(TestCase).where(TestCase.project_id == pid, TestCase.deleted_at.is_(None), TestCase.status == "ACTIVE")):
+        pool.append({"type": "TEST_CASE", "id": t.id, "text": f"테스트 케이스 {t.tc_code} {t.title}"})
     for d in db.scalars(select(ProjectDecision).where(ProjectDecision.project_id == pid)):
         pool.append({"type": "DECISION", "id": d.id, "text": f"결정사항 {d.decision_content[:160]}"})
     pool = [p for p in pool if (p["type"], p["id"]) not in have]

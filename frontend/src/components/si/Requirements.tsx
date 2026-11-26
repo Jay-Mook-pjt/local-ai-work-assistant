@@ -42,7 +42,7 @@ export function HistoryList({ rows, value }: { rows: HistoryRow[]; value?: (fiel
         <li key={h.id} className="flex flex-wrap gap-x-2">
           <span className="muted w-28 shrink-0 tabular-nums">{formatDateTime(h.at)}</span>
           <span className="min-w-0 flex-1">
-            {fieldLabel(h.field)}: {h.old_value === null && h.field === "title" ? `생성 (${h.new_value})` : `${show(h.field, h.old_value)} → ${show(h.field, h.new_value)}`}
+            {fieldLabel(h.field)}: {h.old_value === null && (h.field === "title" || h.field === "name") ? `생성 (${h.new_value})` : `${show(h.field, h.old_value)} → ${show(h.field, h.new_value)}`}
             {SOURCE_LABEL[h.source] ? <span className="muted"> · {SOURCE_LABEL[h.source]}</span> : null}
             {h.evidence ? <span className="muted"> · “{h.evidence}”</span> : null}
           </span>
@@ -268,6 +268,15 @@ function RequirementDialog({ projectId, id, members, canCreate, onClose, onSaved
 
           {d && (
             <Sec title="상태 · 승인">
+              {d.verification && ["APPROVED", "IN_PROGRESS", "IMPLEMENTED", "VERIFIED"].includes(d.status) && (
+                <p className="text-xs">
+                  <span className="muted">검증 테스트: </span>
+                  {d.verification.cases.length === 0
+                    ? "연결된 테스트 케이스 없음"
+                    : `${d.verification.state_label} — ${d.verification.cases.map((c) => `${c.tc_code} ${c.latest_result_label}`).join(", ")}`}
+                  {d.status === "IMPLEMENTED" && !d.verification.passed && <span className="muted"> · 테스트 통과 없이 검증 완료로 바꾸려면 사유가 필요합니다.</span>}
+                </p>
+              )}
               <Moves moves={d.transitions} busy={busy} onMove={(to, note) => void act(() => moveRequirement(d.id, to, note), "상태를 바꿨습니다.")} />
               {d.pending_approval ? (
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs dark:border-amber-500/40 dark:bg-amber-500/10">

@@ -21,6 +21,10 @@ export interface TraceMatrix {
     design_rate: number | null;
     with_source: number;
     source_rate: number | null;
+    with_test?: number;
+    test_rate?: number | null;
+    test_passed?: number;
+    test_pass_rate?: number | null;
   };
   gaps: {
     no_development: { id: string; label: string; status: string }[];

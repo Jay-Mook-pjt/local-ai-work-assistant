@@ -319,3 +319,99 @@ class DeliverableVersion(Base):
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by: Mapped[str] = mapped_column(String(50), default="system")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class TestCase(Base):
+    """SI-I: a test case (TC-001 …). The requirements it checks are VALIDATES links (traceability_links), not columns."""
+
+    __tablename__ = "test_cases"
+    __table_args__ = (UniqueConstraint("project_id", "tc_no", name="uq_test_case_no"),)
+    __test__ = False  # not a pytest class
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"), index=True)
+    tc_no: Mapped[int] = mapped_column(Integer)
+    tc_code: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(300))
+    precondition: Mapped[str | None] = mapped_column(Text, nullable=True)
+    steps: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    expected: Mapped[str] = mapped_column(Text, default="")
+    test_level: Mapped[str] = mapped_column(String(20), default="SYSTEM")  # UNIT | INTEGRATION | SYSTEM | UAT
+    priority: Mapped[str] = mapped_column(String(10), default="MEDIUM")  # HIGH | MEDIUM | LOW
+    owner_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    owner_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="ACTIVE")  # ACTIVE | DEPRECATED
+    created_by: Mapped[str] = mapped_column(String(50), default="system")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class TestRun(Base):
+    """A test round (통합테스트 1차 …): which cases are run, by whom, when."""
+
+    __tablename__ = "test_runs"
+    __test__ = False
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    test_level: Mapped[str] = mapped_column(String(20), default="SYSTEM")
+    planned_start: Mapped[date | None] = mapped_column(Date, nullable=True)
+    planned_end: Mapped[date | None] = mapped_column(Date, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), default="PLANNED")  # PLANNED | IN_PROGRESS | DONE
+    owner_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    owner_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(50), default="system")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class TestResult(Base):
+    """One execution of a case in a run. Re-running adds attempt+1 (earlier attempts are kept); the latest attempt
+    is the run's result for that case. A NOT_RUN row is the plan entry made when the case is added to the run."""
+
+    __tablename__ = "test_results"
+    __table_args__ = (UniqueConstraint("test_run_id", "test_case_id", "attempt", name="uq_test_result_attempt"),)
+    __test__ = False
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"), index=True)
+    test_run_id: Mapped[str] = mapped_column(ForeignKey("test_runs.id", ondelete="CASCADE"), index=True)
+    test_case_id: Mapped[str] = mapped_column(ForeignKey("test_cases.id", ondelete="RESTRICT"), index=True)
+    attempt: Mapped[int] = mapped_column(Integer, default=1)
+    result: Mapped[str] = mapped_column(String(10), default="NOT_RUN")  # PASS | FAIL | BLOCKED | NOT_RUN
+    executed_by_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    executed_by_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    executed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidence_document_id: Mapped[str | None] = mapped_column(ForeignKey("knowledge_documents.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+
+
+class Defect(Base):
+    """A product defect found in testing (DF-001 …) — separate from project issues (operational problems)."""
+
+    __tablename__ = "defects"
+    __table_args__ = (UniqueConstraint("project_id", "df_no", name="uq_defect_no"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="RESTRICT"), index=True)
+    df_no: Mapped[int] = mapped_column(Integer)
+    df_code: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(Text, default="")
+    steps_to_reproduce: Mapped[str | None] = mapped_column(Text, nullable=True)
+    severity: Mapped[str] = mapped_column(String(10), default="MAJOR")  # CRITICAL | MAJOR | MINOR | TRIVIAL
+    priority: Mapped[str] = mapped_column(String(10), default="MEDIUM")
+    status: Mapped[str] = mapped_column(String(20), default="NEW", index=True)  # §4-5
+    assignee_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    assignee_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    found_in_result_id: Mapped[str | None] = mapped_column(ForeignKey("test_results.id", ondelete="SET NULL"), nullable=True, index=True)
+    resolution: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    reopen_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_by: Mapped[str] = mapped_column(String(50), default="system")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

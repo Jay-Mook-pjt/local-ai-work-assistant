@@ -198,10 +198,17 @@ export function ProjectTraceTab({ projectId }: { projectId: string }) {
       {!m && !matrix.error && <Loading />}
       {m && (
         <Card title="추적 커버리지" action={<span className="muted text-xs">{m.note}</span>}>
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
             <Rate label="구현 연결 (승인 이후 요구사항)" value={pctText(m.summary.development_rate)} sub={`${m.summary.with_development}/${m.summary.counted}건 — WBS·업무·산출물`} warn={(m.summary.development_rate ?? 1) < 1} />
             <Rate label="설계 산출물 연결" value={pctText(m.summary.design_rate)} sub={`${m.summary.with_design}/${m.summary.counted}건`} />
             <Rate label="근거 회의·결정 연결" value={pctText(m.summary.source_rate)} sub={`${m.summary.with_source}건 (기각·보류 제외)`} />
+            {m.test_available && (
+              <Rate
+                label="검증 테스트 연결"
+                value={pctText(m.summary.test_rate ?? null)}
+                sub={`${m.summary.with_test ?? 0}/${m.summary.counted}건 · 최근 통과 ${m.summary.test_passed ?? 0}건`}
+              />
+            )}
             <Rate label="확정 대기 제안" value={String(props.data?.length ?? "-")} sub="AI·규칙이 만든 연결" warn={!!props.data?.length} />
           </div>
           {(m.gaps.no_development.length > 0 || m.gaps.orphan_wbs.length > 0 || m.gaps.orphan_design.length > 0) && (
@@ -245,7 +252,7 @@ export function ProjectTraceTab({ projectId }: { projectId: string }) {
                     {m.columns.map((c) => (
                       <th key={c.key} className="py-1.5 pr-2 font-medium">
                         {c.label}
-                        {c.key === "test" && !m.test_available && <span className="muted font-normal"> (테스트 케이스 SI-I 예정, 지금은 테스트 산출물)</span>}
+                        {c.key === "test" && <span className="muted font-normal"> (테스트 케이스·테스트 산출물)</span>}
                       </th>
                     ))}
                   </tr>

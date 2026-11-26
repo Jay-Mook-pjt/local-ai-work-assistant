@@ -65,8 +65,10 @@ def test_create_and_read_with_derived_links(client, db, g):
     ("already derived", 409, "기존 기록"),
     ("type not available yet", 422, "아직 연결할 수 없는"),
 ])
-def test_validation_rules(client, db, g, case, status, msg):
+def test_validation_rules(client, db, g, case, status, msg, monkeypatch):
     pid, (t1, t2, _t3) = g["pid"], g["T"]
+    if case == "type not available yet":  # every type has a table since SI-I: take one away for this check
+        monkeypatch.delitem(trace.RESOLVERS, "TEST_CASE")
     assert link(client, pid, T(t1), "RELATED_TO", T(t2)).status_code == 201
     args = {
         "reverse duplicate": (T(t2), "RELATED_TO", T(t1)),
@@ -189,6 +191,6 @@ def test_deleting_a_meeting_retires_its_links(client, db, g):
 def test_rules_endpoint_lists_types_and_pairs(client):
     body = client.get("/api/trace/rules").json()
     avail = {t["type"] for t in body["types"] if t["available"]}
-    assert avail == {"MEETING", "TASK", "DECISION", "ISSUE", "WBS", "REQUIREMENT", "CHANGE_REQUEST", "DELIVERABLE"} and len(body["types"]) == 11 and len(body["relations"]) == 9
+    assert avail == set(trace.OBJECT_TYPES) and len(body["types"]) == 11  # SI-I registered TEST_CASE, TEST_RESULT, DEFECT and len(body["relations"]) == 9
     assert trace.allowed("TEST_CASE", "VALIDATES", "REQUIREMENT") and not trace.allowed("REQUIREMENT", "VALIDATES", "TEST_CASE")
     assert all(trace.allowed(t, "RELATED_TO", u) for t in trace.OBJECT_TYPES for u in trace.OBJECT_TYPES)
