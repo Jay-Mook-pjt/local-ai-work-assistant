@@ -207,8 +207,15 @@ def gather(db: Session, r: Report, today: date | None = None) -> ReportData:
         multi = len(projects) > 1
         done_all, open_all = [], []
         cap = max(8, MAX_SOURCES // len(projects))
+        from app.services.report import si_data  # noqa: PLC0415  (SI-J; imports this module)
+
         for pr in projects:
             mine: list[Source] = []
+            if kind.si:
+                s_src, s_tables, s_facts = si_data.gather(db, r.kind, pr, r.period_start, r.period_end, today)
+                mine += s_src
+                data.tables += s_tables
+                data.facts += s_facts
             if r.kind == "PROJECT":
                 bits = [f"상태 {pr.status}"] + ([f"목표 {pr.goal}"] if pr.goal else []) + ([f"고객 {pr.customer_name}"] if pr.customer_name else []) \
                     + ([f"PM {pr.manager}"] if pr.manager else []) + ([f"기간 {pr.start_date or '?'} ~ {pr.end_date or '?'}"] if pr.start_date or pr.end_date else [])
@@ -244,6 +251,9 @@ def gather(db: Session, r: Report, today: date | None = None) -> ReportData:
             data.tables.append(_task_table(done_all, multi, "완료 업무"))
         if open_all:
             data.tables.append(_task_table(open_all, multi, "진행 중·예정 업무"))
+        if r.kind in ("WEEKLY", "MONTHLY", "PROJECT"):  # SI-J: exact SI status tables, only for projects that keep SI records
+            for pr in projects:
+                data.tables += si_data.status_tables(db, pr, today)
         if r.kind in ("ISSUE", "PROJECT"):
             issues = [s for s in data.sources if s.kind == "ISSUE"]
             if issues:

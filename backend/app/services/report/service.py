@@ -59,7 +59,7 @@ def _enqueue(db: Session, r: Report, by: str) -> None:
 
 def create(db: Session, *, kind: str, by: str, project_id: str | None = None, project_ids: list[str] | None = None, meeting_id: str | None = None,
            topic: str | None = None, assignee: str | None = None, period_start: date | None = None, period_end: date | None = None,
-           title: str | None = None, today: date | None = None) -> Report:
+           title: str | None = None, today: date | None = None, template_id: str | None = None) -> Report:
     if kind not in KINDS:
         raise ReportError("알 수 없는 보고서 종류입니다.", 422)
     k = KINDS[kind]
@@ -87,13 +87,17 @@ def create(db: Session, *, kind: str, by: str, project_id: str | None = None, pr
             project_id, project_ids = project_ids[0], None
     if k.needs_topic and not (topic or "").strip():
         raise ReportError("기술 검토 보고서는 검토 주제를 입력해야 합니다.", 422)
+    if template_id:  # SI-J
+        from app.services.report import templates  # noqa: PLC0415
+
+        templates.check_for_report(db, template_id, kind, project_id)
     if not title:
         scope = names[0] if len(names) == 1 else (f"{names[0]} 외 {len(names) - 1}개" if names else "전체 프로젝트")
         when = f" ({period_start} ~ {period_end})" if period_start and k.scope != "MEETING" else ""
         title = f"{k.label} — {scope}{when}" + (f" — {topic.strip()}" if topic and topic.strip() else "")
     r = Report(kind=kind, title=title.strip()[:300], project_id=project_id, project_ids=project_ids or None, meeting_id=meeting_id if k.scope == "MEETING" else None,
                topic=(topic or "").strip()[:300] or None, assignee=(assignee or "").strip()[:200] or None, period_start=period_start, period_end=period_end,
-               created_by=by)
+               created_by=by, template_id=template_id)
     db.add(r)
     db.commit()
     _enqueue(db, r, by)

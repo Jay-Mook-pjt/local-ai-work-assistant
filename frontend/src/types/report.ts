@@ -1,6 +1,6 @@
 import type { ChatSource } from "@/types/chat";
 
-export const REPORT_KINDS = ["WEEKLY", "MONTHLY", "PROJECT", "MEETING", "TECH", "ISSUE", "TASK_RESULT"] as const;
+export const REPORT_KINDS = ["WEEKLY", "MONTHLY", "PROJECT", "MEETING", "TECH", "ISSUE", "TASK_RESULT", "CHANGE", "TEST", "DELIVERABLE", "COMPLETION"] as const;
 export type ReportKind = (typeof REPORT_KINDS)[number];
 
 export interface ReportKindInfo {
@@ -9,6 +9,8 @@ export interface ReportKindInfo {
   scope: "MULTI" | "SINGLE" | "MEETING";
   needs_topic: boolean;
   sections: string[];
+  si?: boolean;
+  section_keys?: { key: string; title: string }[];
 }
 
 export interface Report {
@@ -32,6 +34,8 @@ export interface Report {
   created_at: string;
   updated_at: string;
   finalized_at: string | null;
+  template_id?: string | null;
+  template_name?: string | null;
 }
 
 export interface ReportSection {
@@ -75,4 +79,30 @@ export interface ReportCreate {
   period_start?: string | null;
   period_end?: string | null;
   title?: string | null;
+  template_id?: string | null;
+}
+
+// ---- SI-J: templates ----
+
+export interface TemplateSection {
+  key: string;
+  title: string;
+  guide: string | null;
+}
+
+export interface ReportTemplate {
+  id: string;
+  kind: ReportKind;
+  kind_label: string;
+  name: string;
+  project_id: string | null;
+  builtin: boolean;
+  sections: TemplateSection[];
+  docx_filename: string | null;
+  docx_size: number | null;
+  active: boolean;
+  created_by: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+  can?: { manage: boolean };
 }

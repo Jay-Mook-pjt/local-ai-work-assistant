@@ -58,6 +58,7 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "test.manage": _TEST,  # test cases, test runs (plans)
     "test.record": _ALL,  # record a result, register a defect
     "defect.manage": _TEST,  # triage, verify, close, reopen defects (the assignee works on their own)
+    "report.template": _PM_PL,  # the project's own report templates (common templates: ADMIN)
 }
 PERMISSION_LABEL = {
     "project.view": "프로젝트 조회",
@@ -84,6 +85,7 @@ PERMISSION_LABEL = {
     "test.manage": "테스트 케이스·차수 관리",
     "test.record": "테스트 결과·결함 등록",
     "defect.manage": "결함 분류·확인·종료",
+    "report.template": "프로젝트 보고서 템플릿 관리",
 }
 
 

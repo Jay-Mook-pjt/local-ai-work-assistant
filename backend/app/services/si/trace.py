@@ -128,7 +128,7 @@ def _test_result(db: Session, oid: str) -> Obj | None:
     run, c = db.get(TestRun, r.test_run_id), db.get(TestCase, r.test_case_id)
     if run is None or run.deleted_at is not None or c is None:
         return None
-    return Obj("TEST_RESULT", r.id, r.project_id, _clip(f"{c.tc_code} · {run.name} {r.attempt}회차 {_RESULT_LABEL[r.result]}"), r.executed_at.date().isoformat())
+    return Obj("TEST_RESULT", r.id, r.project_id, _clip(f"{c.tc_code} · {run.name} {r.attempt}회차 {_RESULT_LABEL[r.result]}"), r.executed_at.astimezone().date().isoformat())
 
 
 def _defect(db: Session, oid: str) -> Obj | None:

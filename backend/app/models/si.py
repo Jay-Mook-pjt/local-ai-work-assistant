@@ -415,3 +415,25 @@ class Defect(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
     deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class ReportTemplate(Base):
+    """SI-J: a report template — which sections (from the kind's sections, plus the user's own) and an optional DOCX
+    form (header, footer, styles). project_id NULL = common template. The built-in sections of each kind stay in
+    services/report/kinds.py and are used when a report has no template."""
+
+    __tablename__ = "report_templates"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    kind: Mapped[str] = mapped_column(String(20), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True)
+    sections: Mapped[list[dict[str, Any]]] = mapped_column(JSON)  # [{key, title, guide?}]
+    docx_path: Mapped[str | None] = mapped_column(String(500), nullable=True)  # relative to storage_dir
+    docx_filename: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    docx_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    docx_size: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_by: Mapped[str] = mapped_column(String(50), default="system")
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)

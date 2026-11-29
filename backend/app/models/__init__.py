@@ -625,6 +625,8 @@ class Report(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     finalized_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # SI-J: the template the report was made with (NULL = the kind's built-in sections)
+    template_id: Mapped[str | None] = mapped_column(ForeignKey("report_templates.id", ondelete="SET NULL"), nullable=True)
 
 
 class ReportVersion(Base):
@@ -896,5 +898,5 @@ class IntelCache(Base):
 
 from app.models.si import (  # noqa: E402, F401  (SI-C/D/E/F/I)
     ChangeImpact, ChangeRequest, Defect, Deliverable, DeliverableType, DeliverableVersion, EntityHistory, Organization, ProjectMember, ProjectPhase,
-    Requirement, RequirementVersion, TestCase, TestResult, TestRun, TraceabilityLink, WbsDependency, WbsItem,
+    ReportTemplate, Requirement, RequirementVersion, TestCase, TestResult, TestRun, TraceabilityLink, WbsDependency, WbsItem,
 )

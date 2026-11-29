@@ -1,5 +1,5 @@
 import { request } from "@/services/api";
-import type { Report, ReportCreate, ReportDetail, ReportKindInfo, ReportSection, VersionSummary } from "@/types/report";
+import type { Report, ReportCreate, ReportDetail, ReportKindInfo, ReportSection, ReportTemplate, TemplateSection, VersionSummary } from "@/types/report";
 
 const enc = encodeURIComponent;
 
@@ -25,3 +25,19 @@ export const reopenReport = (id: string) => request<Report>(`/api/reports/${enc(
 export const deleteReport = (id: string) => request<void>(`/api/reports/${enc(id)}`, { method: "DELETE" });
 export const exportUrl = (id: string, format: "docx" | "pdf", version?: number) =>
   `/api/reports/${enc(id)}/export${qs({ format, version: version ? String(version) : undefined })}`;
+
+// ---- SI-J: report templates ----
+export const listTemplates = (f: { kind?: string; project_id?: string; include_inactive?: boolean } = {}) =>
+  request<ReportTemplate[]>(`/api/report-templates${qs({ kind: f.kind, project_id: f.project_id, include_inactive: f.include_inactive ? "true" : undefined })}`);
+export const getTemplate = (id: string) => request<ReportTemplate>(`/api/report-templates/${enc(id)}`);
+export const createTemplate = (body: { kind: string; name: string; project_id: string | null; sections: TemplateSection[] }) =>
+  request<ReportTemplate>("/api/report-templates", { method: "POST", json: body });
+export const updateTemplate = (id: string, body: { name?: string; sections?: TemplateSection[]; active?: boolean }) =>
+  request<ReportTemplate>(`/api/report-templates/${enc(id)}`, { method: "PATCH", json: body });
+export function uploadTemplateForm(id: string, file: File) {
+  const form = new FormData();
+  form.append("file", file);
+  return request<ReportTemplate>(`/api/report-templates/${enc(id)}/docx`, { method: "POST", body: form });
+}
+export const clearTemplateForm = (id: string) => request<ReportTemplate>(`/api/report-templates/${enc(id)}/docx`, { method: "DELETE" });
+export const templateFormUrl = (id: string) => `/api/report-templates/${enc(id)}/docx`;

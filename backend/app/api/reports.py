@@ -7,10 +7,11 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request, Response, st
 from sqlalchemy import select
 
 from app.api.deps import DB
+from app.core import access
 from app.core.security import actor, audit_request
-from app.models import Project, Report
+from app.models import Project, Report, ReportTemplate
 from app.schemas.report import RegenerateIn, ReportCreate, ReportDetail, ReportEdit, ReportOut, VersionOut, VersionSummary
-from app.services.report import ReportError, export, service
+from app.services.report import ReportError, export, service, templates
 from app.services.report.kinds import KINDS
 
 router = APIRouter(prefix="/api/reports", tags=["reports"])
@@ -25,11 +26,14 @@ def _err(exc: ReportError) -> HTTPException:
 def _out(db: DB, reports: list[Report], model=ReportOut) -> list:
     pids = {r.project_id for r in reports if r.project_id}
     names = dict(db.execute(select(Project.id, Project.name).where(Project.id.in_(pids))).all()) if pids else {}
+    tids = {r.template_id for r in reports if r.template_id}
+    tnames = dict(db.execute(select(ReportTemplate.id, ReportTemplate.name).where(ReportTemplate.id.in_(tids))).all()) if tids else {}
     out = []
     for r in reports:
         o = model.model_validate(r)
         o.kind_label = KINDS[r.kind].label
         o.project_name = names.get(r.project_id)
+        o.template_name = tnames.get(r.template_id or "")
         out.append(o)
     return out
 
@@ -50,12 +54,17 @@ def _detail(db: DB, r: Report, n: int | None = None) -> ReportDetail:
 
 @router.get("/kinds")
 def kinds() -> list[dict]:
-    return [{"kind": k, "label": v.label, "scope": v.scope, "needs_topic": v.needs_topic, "sections": [t for _, t in v.sections]} for k, v in KINDS.items()]
+    return [{"kind": k, "label": v.label, "scope": v.scope, "needs_topic": v.needs_topic, "sections": [t for _, t in v.sections], "si": v.si,
+             "section_keys": [{"key": key, "title": t} for key, t in v.sections]} for k, v in KINDS.items()]
 
 
 @router.post("", response_model=ReportOut, status_code=status.HTTP_202_ACCEPTED)
 def create(body: ReportCreate, db: DB, request: Request) -> ReportOut:
     """Creates the report and queues its AI draft; poll GET /api/reports/{id} until generation is READY."""
+    if KINDS[body.kind].si and body.project_id:  # SI-J: SI records are read only within the user's projects
+        access.require(db, request, "project.view", body.project_id)
+    if body.template_id and body.project_id:
+        access.require(db, request, "project.view", body.project_id)
     try:
         r = service.create(db, by=actor(request), **body.model_dump())
     except ReportError as exc:
@@ -66,7 +75,7 @@ def create(body: ReportCreate, db: DB, request: Request) -> ReportOut:
 
 @router.get("", response_model=list[ReportOut])
 def listing(db: DB, project: Annotated[str | None, Query(pattern=r"^([0-9a-f]{32}|none)$")] = None,
-            kind: Annotated[str | None, Query(pattern=r"^(WEEKLY|MONTHLY|PROJECT|MEETING|TECH|ISSUE|TASK_RESULT)$")] = None,
+            kind: Annotated[str | None, Query(pattern=r"^(WEEKLY|MONTHLY|PROJECT|MEETING|TECH|ISSUE|TASK_RESULT|CHANGE|TEST|DELIVERABLE|COMPLETION)$")] = None,
             status_: Annotated[str | None, Query(alias="status", pattern=r"^(DRAFT|FINAL)$")] = None) -> list[ReportOut]:
     return _out(db, service.listing(db, project=project, kind=kind, status=status_))
 
@@ -154,7 +163,7 @@ def export_file(report_id: Id, db: DB, request: Request, format: Literal["docx",
     v = service.version(db, r, version)
     if v is None:
         raise HTTPException(409 if version is None else 404, "내보낼 보고서 버전이 없습니다.")
-    data = export.to_docx(r, v) if format == "docx" else export.to_pdf(r, v)
+    data = export.to_docx(r, v, templates.docx_file(templates.template_of(db, r))) if format == "docx" else export.to_pdf(r, v)
     name = export.filename(r, v, format)
     audit_request(db, request, "REPORT_EXPORT", target_type="report", target_id=r.id, project_id=r.project_id, detail={"version": v.version, "format": format})
     return Response(data, media_type=MIME[format], headers={"Content-Disposition": f"attachment; filename=\"report.{format}\"; filename*=UTF-8''{quote(name)}",

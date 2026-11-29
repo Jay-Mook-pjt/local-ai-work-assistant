@@ -20,7 +20,6 @@ from app.services import background_jobs, llm_service, prompt_service, settings_
 from app.services.chat import verify
 from app.services.chat.retrieval import Source
 from app.services.report import ReportError, data as rdata
-from app.services.report.kinds import KINDS
 
 log = logging.getLogger(__name__)
 JOB_KIND = "report_generate"
@@ -43,10 +42,20 @@ _SECTION_KINDS = {
     "discussion": ("MEETING_RECORD",), "background": ("MEETING_RECORD", "DOCUMENT"), "content": ("DOCUMENT", "MEETING_RECORD"),
     "decisions": ("DECISION",), "result": ("DECISION",), "issues": ("ISSUE",), "details": ("ISSUE",), "response": ("ISSUE", "DECISION"),
     "next": ("ISSUE",), "open": ("ISSUE",), "remaining": ("ISSUE",),
+    # SI-J kinds
+    "cr_summary": ("CHANGE_REQUEST",), "cr_details": ("CHANGE_REQUEST",), "cr_impact": ("CHANGE_REQUEST",), "cr_next": ("CHANGE_REQUEST",),
+    "test_summary": ("TEST",), "test_result": ("TEST",), "test_defects": ("DEFECT",), "test_risk": ("TEST",), "test_next": ("DEFECT", "TEST"),
+    "dl_summary": ("DELIVERABLE",), "dl_status": ("DELIVERABLE",), "dl_gaps": ("DELIVERABLE",), "dl_next": ("DELIVERABLE",),
+    "cp_overview": ("PROJECT",), "cp_scope": ("REQUIREMENT",), "cp_schedule": ("WBS",), "cp_deliverables": ("DELIVERABLE",),
+    "cp_quality": ("TEST", "DEFECT"), "cp_changes": ("CHANGE_REQUEST",), "cp_open": ("ISSUE", "DEFECT"),
 }
+CUSTOM_RECORDS_TEXT = "- (추가 섹션은 기록 목록으로 채우지 않습니다 — 직접 작성하세요.)"
 
 
 def _records_body(key: str, sources: list[Source]) -> str:
+    if key.startswith("custom_"):
+        return CUSTOM_RECORDS_TEXT
+
     def pick(s: Source) -> bool:
         if key == "done":
             return s.kind == "TASK" and "완료" in s.text
@@ -73,17 +82,20 @@ def _block(sources: list[Source]) -> str:
 
 def draft(db: Session, r: Report, *, today: date | None = None, chat: Callable[..., tuple] | None = None) -> dict:
     """Returns {content, sources, notes, origin, llm_model} for a new version (does not save)."""
-    kind = KINDS[r.kind]
+    from app.services.report import templates  # noqa: PLC0415
+
+    secs = templates.sections_for(db, r)  # SI-J: the template's sections, else the kind's (unchanged default)
     d = rdata.gather(db, r, today)
     tables = [t.as_dict() for t in d.tables]
     notes: list[str] = []
     if not d.sources:
-        sections = [{"key": k, "title": t, "body": "- 해당 기간 기록 없음"} for k, t in kind.sections]
+        sections = [{"key": s["key"], "title": s["title"], "body": "- 해당 기간 기록 없음"} for s in secs]
         notes.append("선택한 범위와 기간에 보고서에 쓸 기록이 없습니다.")
         return {"content": {"sections": sections, "tables": tables, "facts": d.facts}, "sources": [], "notes": notes, "origin": "RECORDS", "llm_model": None}
 
     model, _ = settings_service.llm_model(db)
-    user = ("\n".join(d.facts) + "\n\n작성할 섹션 (key: 제목):\n" + "\n".join(f"- {k}: {t}" for k, t in kind.sections)
+    user = ("\n".join(d.facts) + "\n\n작성할 섹션 (key: 제목):\n"
+            + "\n".join(f"- {s['key']}: {s['title']}" + (f" (작성 지침: {sanitize(s['guide'], 300)})" if s.get("guide") else "") for s in secs)
             + "\n\n" + _block(d.sources) + "\n\n위 섹션을 모두, 지정된 key로 작성하세요.")
     call = chat or registry.llm().chat_json
     origin, used_model = "AI", model
@@ -98,7 +110,8 @@ def draft(db: Session, r: Report, *, today: date | None = None, chat: Callable[.
     refs = {s.ref for s in d.sources}
     texts = {s.ref: f"{s.text} {s.date or ''}" for s in d.sources} | {"_facts": " ".join(d.facts)}  # the report period is a known date
     sections, cited = [], set()
-    for key, title in kind.sections:
+    for sec in secs:
+        key, title = sec["key"], sec["title"]
         if origin == "RECORDS":
             body = _records_body(key, d.sources)
         elif key not in by_key or not by_key[key].strip():

@@ -1,7 +1,7 @@
 """SI-H: LLM change-impact suggestions, meeting → requirement / change-request candidates (approval-gated),
 new risk signals (deliverables, traceability gaps) and cross-project common issues. The LLM is a fake."""
 
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 from sqlalchemy import select
@@ -273,6 +273,18 @@ def test_a_deleted_meeting_cannot_be_approved_into_a_requirement(client, db, g, 
 
 
 # ---- risk signals ------------------------------------------------------------------------------------------
+
+
+def test_trace_gap_counts_local_days(client, db, g):
+    """SI-J fix: the approval time is stored in UTC; 00:30 local time today is still today (not yesterday's UTC date)."""
+    move(client, g["R1"], "REVIEW")
+    approve_flow(client, client, g["R1"])
+    v = db.scalar(select(RequirementVersion).where(RequirementVersion.requirement_id == g["R1"]))
+    v.created_at = datetime.combine(date.today() - timedelta(days=7), time(0, 30)).astimezone()  # the previous UTC day east of UTC
+    db.commit()
+    sig = {s["signal_type"]: s for s in client.get(f"/api/projects/{g['pid']}/risks").json()["signals"]}
+    assert sig["TRACE_GAP"]["value"] == 7
+    assert sig["TRACE_GAP"]["evidence"][0]["date"] == (date.today() - timedelta(days=7)).isoformat()
 
 
 def test_deliverable_and_trace_gap_signals(client, db, g, seeded):  # noqa: F811

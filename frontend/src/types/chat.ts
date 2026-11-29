@@ -11,7 +11,7 @@ export type SourceLink =
   | { type: "meeting"; meeting_id: string; ts?: string }
   | { type: "task"; task_id: string; meeting_id: string }
   | { type: "document"; document_id: string; chunk_id: string }
-  | { type: "project"; project_id: string }
+  | { type: "project"; project_id: string; tab?: string }
   | Record<string, never>;
 
 export interface ChatSource {

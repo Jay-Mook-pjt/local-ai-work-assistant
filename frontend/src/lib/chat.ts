@@ -28,7 +28,7 @@ export function sourceHref(link: SourceLink): string | null {
     case "document":
       return `/documents?doc=${encodeURIComponent(link.document_id)}&chunk=${encodeURIComponent(link.chunk_id)}`;
     case "project":
-      return `/projects/${encodeURIComponent(link.project_id)}`;
+      return `/projects/${encodeURIComponent(link.project_id)}${link.tab && /^[a-z]+$/.test(link.tab) ? `?tab=${link.tab}` : ""}`;
     default:
       return null;
   }
@@ -44,6 +44,13 @@ export const KIND_LABEL: Record<string, string> = {
   DOCUMENT: "문서",
   PROJECT: "프로젝트",
   FINDING: "연속성 분석",
+  // SI-J report records
+  REQUIREMENT: "요구사항",
+  CHANGE_REQUEST: "변경 요청",
+  DELIVERABLE: "산출물",
+  TEST: "테스트",
+  DEFECT: "결함",
+  WBS: "WBS",
 };
 
 /** Cited records first (in citation order), then the rest. */

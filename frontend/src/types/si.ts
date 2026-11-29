@@ -29,7 +29,8 @@ export type Permission =
   | "deliv.approve"
   | "test.manage"
   | "test.record"
-  | "defect.manage";
+  | "defect.manage"
+  | "report.template";
 
 export interface Access {
   user_id: string;

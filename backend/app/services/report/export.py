@@ -45,28 +45,58 @@ def filename(r: Report, v: ReportVersion, ext: str) -> str:
 # ---- DOCX -------------------------------------------------------------------------------------
 
 
-def to_docx(r: Report, v: ReportVersion) -> bytes:
+def _has_style(d, name: str) -> bool:
+    try:
+        d.styles[name]
+    except KeyError:
+        return False
+    return True
+
+
+def to_docx(r: Report, v: ReportVersion, form: Path | None = None) -> bytes:
+    """form (SI-J): a template's DOCX — its header, footer and styles are kept, its body is replaced by the report.
+    Without a form the document is exactly as before."""
     import docx  # noqa: PLC0415
     from docx.shared import Pt  # noqa: PLC0415
 
-    d = docx.Document()
-    style = d.styles["Normal"]
-    style.font.name = "맑은 고딕"
-    style.font.size = Pt(10.5)
-    d.add_heading(r.title, level=0)
-    p = d.add_paragraph(_status_line(r, v))
+    if form is None:
+        d = docx.Document()
+        style = d.styles["Normal"]
+        style.font.name = "맑은 고딕"
+        style.font.size = Pt(10.5)
+    else:
+        d = docx.Document(str(form))
+        body = d.element.body
+        for el in list(body):
+            if not el.tag.endswith("}sectPr"):  # keep the page set-up (and with it the header / footer)
+                body.remove(el)
+
+    def heading(text: str, level: int) -> None:
+        if _has_style(d, "Title" if level == 0 else f"Heading {level}"):
+            d.add_heading(text, level=level)
+        else:  # a form without heading styles
+            run = d.add_paragraph().add_run(text)
+            run.bold = True
+            run.font.size = Pt({0: 18, 1: 14}.get(level, 12))
+
+    def para(text: str, style: str | None = None):
+        return d.add_paragraph(text, style=style if style and _has_style(d, style) else None)
+
+    heading(r.title, 0)
+    p = para(_status_line(r, v))
     p.runs[0].italic = True
     for f in v.content.get("facts", []):
-        d.add_paragraph(f)
+        para(f)
     for s in v.content.get("sections", []):
-        d.add_heading(s["title"], level=1)
+        heading(s["title"], 1)
         for ln in _lines(s["body"]):
             text = ln[2:] if ln.startswith("- ") else ln
-            d.add_paragraph(text, style="List Bullet" if ln.startswith("- ") else None)
+            para(("• " if ln.startswith("- ") and not _has_style(d, "List Bullet") else "") + text, "List Bullet" if ln.startswith("- ") else None)
     for t in v.content.get("tables", []):
-        d.add_heading(t["title"], level=2)
+        heading(t["title"], 2)
         table = d.add_table(rows=1, cols=len(t["columns"]))
-        table.style = "Table Grid"
+        if _has_style(d, "Table Grid"):
+            table.style = "Table Grid"
         for i, c in enumerate(t["columns"]):
             table.rows[0].cells[i].text = c
         for row in t["rows"]:
@@ -75,10 +105,10 @@ def to_docx(r: Report, v: ReportVersion) -> bytes:
                 cells[i].text = str(val)
     cited = _cited(v)
     if cited:
-        d.add_heading("근거 자료", level=1)
+        heading("근거 자료", 1)
         for s in cited:
-            d.add_paragraph(f"[{s['ref']}] {s['project_name']} · {s.get('date') or '-'} · {s['title']} — {s['text']}")
-    d.add_paragraph("이 보고서는 사용자의 업무 기록으로 이 Mac의 로컬 AI가 작성한 초안을 바탕으로 합니다. [S#]는 근거 자료 번호입니다.").runs[0].italic = True
+            para(f"[{s['ref']}] {s['project_name']} · {s.get('date') or '-'} · {s['title']} — {s['text']}")
+    para("이 보고서는 사용자의 업무 기록으로 이 Mac의 로컬 AI가 작성한 초안을 바탕으로 합니다. [S#]는 근거 자료 번호입니다.").runs[0].italic = True
     buf = io.BytesIO()
     d.save(buf)
     return buf.getvalue()

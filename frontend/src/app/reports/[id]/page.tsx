@@ -117,6 +117,7 @@ function ReportView() {
           <p className="muted mt-1 text-xs">
             {data.kind_label} · {data.project_name ?? (data.project_ids?.length ? `프로젝트 ${data.project_ids.length}개` : "전체 프로젝트")}
             {(data.period_start || data.period_end) && ` · ${data.period_start ?? "?"} ~ ${data.period_end ?? "?"}`}
+            {data.template_name && ` · 템플릿 ‘${data.template_name}’`}
             {data.assignee && ` · 담당 ${data.assignee}`}
             {data.topic && ` · 주제 ${data.topic}`}
           </p>

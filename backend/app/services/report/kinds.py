@@ -13,6 +13,7 @@ class Kind:
     scope: str  # MULTI (one, several or all projects) | SINGLE (exactly one project) | MEETING (one meeting)
     period: str  # week | month | none — default period when the user gives none
     needs_topic: bool = False
+    si: bool = False  # SI-J: built from the SI records (requirements, change requests, deliverables, tests …)
 
 
 KINDS: dict[str, Kind] = {
@@ -30,7 +31,18 @@ KINDS: dict[str, Kind] = {
                                      ("next", "향후 조치")), "SINGLE", "none"),
     "TASK_RESULT": Kind("업무 처리 결과 보고서", (("summary", "처리 결과 요약"), ("done", "완료 업무"), ("ongoing", "진행 중 업무"),
                                           ("delayed", "지연·보류 업무")), "MULTI", "week"),
+    # ---- SI-J: SI project reports (one project; tables are exact DB values, the AI writes the narrative) ----
+    "CHANGE": Kind("변경 요청 보고서", (("cr_summary", "변경 요청 현황 요약"), ("cr_details", "주요 변경 내용"), ("cr_impact", "영향 및 조치"),
+                                   ("cr_next", "향후 계획")), "SINGLE", "none", si=True),
+    "TEST": Kind("테스트 결과 보고서", (("test_summary", "테스트 개요"), ("test_result", "수행 결과"), ("test_defects", "결함 현황"),
+                                   ("test_risk", "미검증 요구사항 및 잔여 위험"), ("test_next", "향후 조치")), "SINGLE", "none", si=True),
+    "DELIVERABLE": Kind("산출물 현황 보고서", (("dl_summary", "산출물 현황 요약"), ("dl_status", "진행 현황"), ("dl_gaps", "누락·지연 산출물"),
+                                          ("dl_next", "향후 계획")), "SINGLE", "none", si=True),
+    "COMPLETION": Kind("완료 보고서", (("cp_overview", "프로젝트 개요"), ("cp_scope", "수행 범위 및 요구사항"), ("cp_schedule", "일정 실적"),
+                                    ("cp_deliverables", "산출물"), ("cp_quality", "품질 (테스트·결함)"), ("cp_changes", "변경 이력"),
+                                    ("cp_open", "잔여 이슈 및 인계 사항")), "SINGLE", "none", si=True),
 }
+SI_KINDS = tuple(k for k, v in KINDS.items() if v.si)
 
 
 def default_period(kind: str, today: date) -> tuple[date | None, date | None]:

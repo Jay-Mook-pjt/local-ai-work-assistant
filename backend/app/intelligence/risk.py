@@ -429,10 +429,11 @@ def _si_signals(db: Session, d: _Data, t: dict) -> list[Sig]:
         m = trace_view.matrix(db, pid)
         for g in m["gaps"]["no_development"]:
             approved = db.scalar(select(func.max(RequirementVersion.created_at)).where(RequirementVersion.requirement_id == g["id"]))
-            days = max(0, (today - approved.date()).days) if approved else 0
-            text = f"요구사항 {g['label']}: 승인 {approved.date().isoformat() if approved else '-'}, WBS·업무·산출물 구현 연결 없음"
+            on = approved.astimezone().date() if approved else None  # stored in UTC: the local day it was approved
+            days = max(0, (today - on).days) if on else 0
+            text = f"요구사항 {g['label']}: 승인 {on.isoformat() if on else '-'}, WBS·업무·산출물 구현 연결 없음"
             out.append(Sig("TRACE_GAP", "REQ", g["id"], g["label"], days, f"요구사항 {g['label']}이(가) 승인된 지 {days}일이 지났지만 구현 연결이 없습니다.",
-                           evidence=[{"meeting_id": None, "meeting_title": None, "date": approved.date().isoformat() if approved else None, "text": text,
+                           evidence=[{"meeting_id": None, "meeting_title": None, "date": on.isoformat() if on else None, "text": text,
                                       "timestamp": None}], link=f"/projects/{pid}?tab=trace"))
     return out
 

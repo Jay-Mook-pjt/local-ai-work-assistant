@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { Alert, Button, Card, Loading, PageHeader } from "@/components/common/ui";
@@ -25,9 +26,14 @@ function ReportsView() {
         title="보고서"
         description="회의록·업무·결정·이슈·문서 기록으로 보고서 초안을 만들고, 수정 이력과 함께 DOCX·PDF로 내보냅니다."
         actions={
-          <Button icon="plus" onClick={() => setCreating(true)}>
-            새 보고서
-          </Button>
+          <>
+            <Link href="/reports/templates" className="text-sm text-indigo-600 hover:underline dark:text-indigo-400">
+              템플릿 관리
+            </Link>
+            <Button icon="plus" onClick={() => setCreating(true)}>
+              새 보고서
+            </Button>
+          </>
         }
       />
       <Card>

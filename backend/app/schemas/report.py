@@ -5,7 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-ReportKind = Literal["WEEKLY", "MONTHLY", "PROJECT", "MEETING", "TECH", "ISSUE", "TASK_RESULT"]
+ReportKind = Literal["WEEKLY", "MONTHLY", "PROJECT", "MEETING", "TECH", "ISSUE", "TASK_RESULT", "CHANGE", "TEST", "DELIVERABLE", "COMPLETION"]
 Id = Field(pattern=r"^[0-9a-f]{32}$")
 
 
@@ -21,6 +21,7 @@ class ReportCreate(BaseModel):
     period_start: date | None = None
     period_end: date | None = None
     title: str | None = Field(default=None, max_length=300)
+    template_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")  # SI-J
 
 
 class SectionIn(BaseModel):
@@ -65,6 +66,8 @@ class ReportOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     finalized_at: datetime | None
+    template_id: str | None = None
+    template_name: str | None = None
 
 
 class VersionSummary(BaseModel):
