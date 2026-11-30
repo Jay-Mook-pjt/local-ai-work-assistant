@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 
 from app.api.deps import DB
+from app.core import access
 from app.core.security import actor, audit_request
 from app.intelligence import decisions as svc
 from app.intelligence import engine
@@ -99,6 +100,7 @@ ORDER = {"CONFLICT": 0, "UNSETTLED": 1, "PROPOSED": 2, "DEFERRED": 3, "CONFIRMED
 
 
 @router.get("/projects/{project_id}/decision-threads", response_model=ThreadList)
+@access.policy("project.view")
 def project_threads(
     project_id: Id,
     db: DB,
@@ -125,14 +127,17 @@ def project_threads(
 
 
 @router.get("/decision-threads/{thread_id}", response_model=ThreadOut)
-def thread_detail(thread_id: Id, db: DB) -> ThreadOut:
+@access.policy("project.view")
+def thread_detail(thread_id: Id, db: DB, request: Request) -> ThreadOut:
     t = db.get(DecisionThread, thread_id)
     if t is None:
         raise HTTPException(404, "결정 흐름을 찾을 수 없습니다.")
+    access.require_on(db, request, "project.view", t.project_id, not_found="결정 흐름을 찾을 수 없습니다.", target=("decision_thread", t.id))  # SI-K
     return _out(db, t)
 
 
 @router.post("/projects/{project_id}/decision-threads/rebuild", response_model=dict[str, int])
+@access.policy("intel.manage")
 def rebuild(project_id: Id, db: DB, request: Request) -> dict[str, int]:
     """Re-derives the threads now and queues the local-LLM suggestion for sentences the rules cannot judge."""
     if db.get(Project, project_id) is None:
@@ -144,11 +149,15 @@ def rebuild(project_id: Id, db: DB, request: Request) -> dict[str, int]:
 
 
 @router.patch("/decision-thread-items/{item_id}", response_model=ThreadOut)
+@access.policy("intel.manage")
 def set_certainty(item_id: Id, body: CertaintyIn, db: DB, request: Request) -> ThreadOut:
     """The user's judgement of whether this sentence was a final decision (it never edits the decision itself)."""
     it = db.get(DecisionThreadItem, item_id)
     if it is None:
         raise HTTPException(404, "결정 항목을 찾을 수 없습니다.")
+    owner_thread = db.get(DecisionThread, it.thread_id)
+    access.require_on(db, request, "intel.manage", owner_thread.project_id if owner_thread else None, not_found="결정 항목을 찾을 수 없습니다.",
+                      target=("decision_thread_item", it.id))  # SI-K
     before = it.certainty
     svc.set_certainty(db, item_id, body.certainty, actor(request))
     it = db.get(DecisionThreadItem, item_id)  # the rebuild may have moved it to another thread row

@@ -35,10 +35,12 @@ def _strip(v: str | None) -> str | None:
 
 
 @router.get("/api/me/access")
+@access.policy("login")
 def my_access(db: DB, request: Request, project_id: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None) -> dict:
     u = current_user(request)
     out: dict[str, Any] = {"user_id": u.id, "username": u.username, "system_role": access.system_role(u), "role_label": access.ROLE_LABEL.get(access.system_role(u), ""),
-                           "can_create_project": access.can_create_project(u)}
+                           "can_create_project": access.can_create_project(u), "is_admin": access.is_admin(u),
+                           "display_name": u.display_name}
     if project_id:
         access.require(db, request, "project.view", project_id)
         out |= {"project_id": project_id, "project_role": access.project_role(db, u, project_id), "permissions": access.permissions(db, u, project_id)}
@@ -46,6 +48,7 @@ def my_access(db: DB, request: Request, project_id: Annotated[str | None, Query(
 
 
 @router.get("/api/users")
+@access.policy("login")
 def list_users(db: DB) -> list[dict]:
     """Names for choosing project members (no other account data)."""
     return [{"id": u.id, "username": u.username, "display_name": u.display_name or u.username, "system_role": access.system_role(u)}
@@ -56,11 +59,13 @@ def list_users(db: DB) -> list[dict]:
 
 
 @router.get("/api/portfolio")
+@access.policy("login")
 def get_portfolio(db: DB, request: Request, include_archived: bool = False) -> dict:
     return portfolio.build(db, current_user(request), include_archived=include_archived)
 
 
 @router.get("/api/portfolio/common-issues")
+@access.policy("login")
 def get_common_issues(db: DB, request: Request) -> dict:
     return portfolio.common_issues(db, current_user(request))
 
@@ -90,6 +95,7 @@ class MemberPatch(BaseModel):
 
 
 @router.get("/api/projects/{project_id}/members")
+@access.policy("project.view")
 def get_members(project_id: Hex, db: DB, include_left: bool = False) -> list[dict]:
     try:
         return project_org.members(db, project_id, include_left=include_left)
@@ -98,6 +104,7 @@ def get_members(project_id: Hex, db: DB, include_left: bool = False) -> list[dic
 
 
 @router.post("/api/projects/{project_id}/members", status_code=201)
+@access.policy("project.members")
 def post_member(project_id: Hex, body: MemberIn, db: DB, request: Request) -> dict:
     access.require(db, request, "project.members", project_id)
     try:
@@ -110,6 +117,7 @@ def post_member(project_id: Hex, body: MemberIn, db: DB, request: Request) -> di
 
 
 @router.patch("/api/projects/{project_id}/members/{member_id}")
+@access.policy("project.members")
 def patch_member(project_id: Hex, member_id: Hex, body: MemberPatch, db: DB, request: Request) -> dict:
     access.require(db, request, "project.members", project_id)
     values = {k: v for k, v in body.model_dump(exclude_unset=True).items() if not (k == "project_role" and v is None)}
@@ -122,6 +130,7 @@ def patch_member(project_id: Hex, member_id: Hex, body: MemberPatch, db: DB, req
 
 
 @router.delete("/api/projects/{project_id}/members/{member_id}")
+@access.policy("project.members")
 def delete_member(project_id: Hex, member_id: Hex, db: DB, request: Request) -> dict:
     """Ends the membership (left_at); the row and its history stay."""
     access.require(db, request, "project.members", project_id)
@@ -165,6 +174,7 @@ class PhasePatch(BaseModel):
 
 
 @router.get("/api/projects/{project_id}/phases")
+@access.policy("project.view")
 def get_phases(project_id: Hex, db: DB) -> dict:
     try:
         rows = project_org.phases(db, project_id)
@@ -175,6 +185,7 @@ def get_phases(project_id: Hex, db: DB) -> dict:
 
 
 @router.post("/api/projects/{project_id}/phases", status_code=201)
+@access.policy("project.edit")
 def post_phase(project_id: Hex, body: PhaseIn, db: DB, request: Request) -> dict:
     access.require(db, request, "project.edit", project_id)
     try:
@@ -186,6 +197,7 @@ def post_phase(project_id: Hex, body: PhaseIn, db: DB, request: Request) -> dict
 
 
 @router.post("/api/projects/{project_id}/phases/template", status_code=201)
+@access.policy("project.edit")
 def post_phase_template(project_id: Hex, db: DB, request: Request) -> dict:
     access.require(db, request, "project.edit", project_id)
     try:
@@ -197,6 +209,7 @@ def post_phase_template(project_id: Hex, db: DB, request: Request) -> dict:
 
 
 @router.patch("/api/projects/{project_id}/phases/{phase_id}")
+@access.policy("project.edit")
 def patch_phase(project_id: Hex, phase_id: Hex, body: PhasePatch, db: DB, request: Request) -> dict:
     access.require(db, request, "project.edit", project_id)
     values = body.model_dump(exclude_unset=True)
@@ -217,6 +230,7 @@ def patch_phase(project_id: Hex, phase_id: Hex, body: PhasePatch, db: DB, reques
 
 
 @router.delete("/api/projects/{project_id}/phases/{phase_id}", status_code=204)
+@access.policy("project.edit")
 def delete_phase(project_id: Hex, phase_id: Hex, db: DB, request: Request) -> None:
     access.require(db, request, "project.edit", project_id)
     try:
@@ -238,6 +252,7 @@ def _project_state(p) -> dict:
 
 
 @router.post("/api/projects/{project_id}/close")
+@access.policy("project.close")
 def close_project(project_id: Hex, body: CloseIn, db: DB, request: Request) -> dict:
     access.require(db, request, "project.close", project_id)
     try:
@@ -249,6 +264,7 @@ def close_project(project_id: Hex, body: CloseIn, db: DB, request: Request) -> d
 
 
 @router.post("/api/projects/{project_id}/reopen")
+@access.policy("project.close")
 def reopen_project(project_id: Hex, db: DB, request: Request) -> dict:
     access.require(db, request, "project.close", project_id)
     try:
@@ -260,6 +276,7 @@ def reopen_project(project_id: Hex, db: DB, request: Request) -> dict:
 
 
 @router.get("/api/projects/{project_id}/org-history")
+@access.policy("project.view")
 def org_history(project_id: Hex, db: DB) -> list[dict]:
     """Change history of the project's own fields, members and phases (newest first)."""
     from app.models import EntityHistory  # noqa: PLC0415
@@ -292,6 +309,7 @@ class LinkDecision(BaseModel):
 
 
 @router.get("/api/trace/rules")
+@access.policy("login")
 def trace_rules() -> dict:
     return {"types": [{"type": t, "label": trace.TYPE_LABEL[t], "available": t in trace.RESOLVERS} for t in trace.OBJECT_TYPES],
             "relations": [{"relation": r, "label": trace.RELATION_LABEL[r],
@@ -299,6 +317,7 @@ def trace_rules() -> dict:
 
 
 @router.post("/api/projects/{project_id}/links", status_code=201)
+@access.policy("link.create")
 def post_link(project_id: Hex, body: LinkIn, db: DB, request: Request) -> dict:
     access.require(db, request, "link.create", project_id)
     if body.evidence_reference is not None and len(str(body.evidence_reference)) > 2000:
@@ -315,11 +334,13 @@ def post_link(project_id: Hex, body: LinkIn, db: DB, request: Request) -> dict:
 
 
 @router.get("/api/projects/{project_id}/links")
+@access.policy("project.view")
 def get_links(project_id: Hex, db: DB, status: Literal["CONFIRMED", "PROPOSED", "REJECTED"] | None = None) -> list[dict]:
     return [trace.link_out(x) for x in trace.list_links(db, project_id, status=status)]
 
 
 @router.get("/api/projects/{project_id}/links/of/{obj_type}/{obj_id}")
+@access.policy("project.view")
 def get_links_of(project_id: Hex, obj_type: ObjType, obj_id: Hex, db: DB, include_proposed: bool = True) -> dict:
     try:
         return trace.links_of(db, project_id, obj_type, obj_id, include_proposed=include_proposed)
@@ -328,6 +349,7 @@ def get_links_of(project_id: Hex, obj_type: ObjType, obj_id: Hex, db: DB, includ
 
 
 @router.get("/api/projects/{project_id}/trace/integrity")
+@access.policy("project.view")
 def get_integrity(project_id: Hex, db: DB) -> dict:
     """Stored links whose object is gone or now in another project, with readable labels (report only)."""
     rep = trace.integrity(db, project_id)
@@ -344,6 +366,7 @@ def get_integrity(project_id: Hex, db: DB) -> dict:
 
 
 @router.get("/api/projects/{project_id}/trace/graph")
+@access.policy("project.view")
 def get_graph(project_id: Hex, db: DB, type: ObjType, id: Annotated[str, Query(pattern=r"^[0-9a-f]{32}$")],  # noqa: A002
               depth: Annotated[int, Query(ge=1, le=3)] = 2, include_proposed: bool = False) -> dict:
     try:
@@ -353,11 +376,13 @@ def get_graph(project_id: Hex, db: DB, type: ObjType, id: Annotated[str, Query(p
 
 
 @router.get("/api/projects/{project_id}/trace/matrix")
+@access.policy("project.view")
 def get_matrix(project_id: Hex, db: DB) -> dict:
     return trace_view.matrix(db, project_id)
 
 
 @router.get("/api/projects/{project_id}/trace/proposals")
+@access.policy("project.view")
 def get_proposals(project_id: Hex, db: DB) -> list[dict]:
     return trace_view.proposals(db, project_id)
 
@@ -375,6 +400,7 @@ def _link_for(db, request: Request, link_id: str, perm: str):
 
 
 @router.delete("/api/links/{link_id}", status_code=204)
+@access.policy("link.delete")
 def delete_link(link_id: Hex, db: DB, request: Request) -> None:
     link = _link_for(db, request, link_id, "link.delete")
     trace.delete_link(db, link)
@@ -382,6 +408,7 @@ def delete_link(link_id: Hex, db: DB, request: Request) -> None:
 
 
 @router.post("/api/links/{link_id}/decision")
+@access.policy("link.decide")
 def decide_link(link_id: Hex, body: LinkDecision, db: DB, request: Request) -> dict:
     link = _link_for(db, request, link_id, "link.decide")
     try:

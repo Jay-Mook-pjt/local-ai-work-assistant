@@ -6,6 +6,7 @@ import httpx
 from fastapi import APIRouter
 from sqlalchemy import text
 
+from app.core import access
 from app.config import get_settings
 from app.db.session import SessionLocal, engine
 from app.services import settings_service
@@ -74,6 +75,7 @@ def _check_stt() -> ComponentStatus:
 
 
 @router.get("/api/health", response_model=HealthResponse)
+@access.policy("public")
 async def health() -> HealthResponse:
     s = get_settings()
     model = _effective_model()

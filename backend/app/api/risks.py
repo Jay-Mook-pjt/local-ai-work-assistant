@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
 
 from app.api.deps import DB
+from app.core import access
 from app.core.security import actor, audit_request
 from app.intelligence import risk as svc
 from app.models import Project, RiskSignal
@@ -125,6 +126,7 @@ ORDER = {"HIGH": 0, "MEDIUM": 1, "LOW": 2, "UNDETERMINED": 3}
 
 
 @router.get("/projects/{project_id}/risks", response_model=RiskList)
+@access.policy("project.view")
 def project_risks(
     project_id: Id,
     db: DB,
@@ -152,8 +154,13 @@ def project_risks(
 
 
 @router.patch("/risk-signals/{signal_id}", response_model=SignalOut)
+@access.policy("intel.manage")
 def set_signal_status(signal_id: Id, body: StatusIn, db: DB, request: Request) -> SignalOut:
     """The user dismisses a signal (it stays dismissed unless its level rises) or restores it."""
+    sig = db.get(RiskSignal, signal_id)
+    if sig is None:
+        raise HTTPException(404, "위험 신호를 찾을 수 없습니다.")
+    access.require_on(db, request, "intel.manage", sig.project_id, not_found="위험 신호를 찾을 수 없습니다.", target=("risk_signal", sig.id))  # SI-K
     try:
         r = svc.set_status(db, signal_id, body.status, actor(request))
     except svc.RiskError as exc:
@@ -164,6 +171,7 @@ def set_signal_status(signal_id: Id, body: StatusIn, db: DB, request: Request) -
 
 
 @router.post("/projects/{project_id}/risks/summary", status_code=202)
+@access.policy("intel.manage")
 def request_summary(project_id: Id, db: DB, request: Request) -> dict[str, Any]:
     """Queues the local LLM summary (worker). Only OPEN signals with a level are summarised."""
     if db.get(Project, project_id) is None:
@@ -182,11 +190,13 @@ def _thresholds_out(values: dict) -> ThresholdsOut:
 
 
 @router.get("/settings/risk", response_model=ThresholdsOut)
+@access.policy("login")
 def get_thresholds(db: DB) -> ThresholdsOut:
     return _thresholds_out(svc.thresholds(db))
 
 
 @router.put("/settings/risk", response_model=ThresholdsOut)
+@access.policy("admin")
 def put_thresholds(body: ThresholdsIn, db: DB, request: Request) -> ThresholdsOut:
     raw = {k: (v.model_dump() if isinstance(v, BaseModel) else v) for k, v in body.model_dump(exclude_none=True).items()}
     try:

@@ -18,11 +18,13 @@ class Base(DeclarativeBase):
 def _make_engine(url: str):
     if url.startswith("sqlite:///"):
         Path(url[len("sqlite:///"):]).parent.mkdir(parents=True, exist_ok=True)
+    extra = {} if url.startswith("sqlite") else {"pool_pre_ping": True, "pool_size": 10, "max_overflow": 10}  # SI-L: PostgreSQL
     engine = create_engine(
         url,
         connect_args={"check_same_thread": False} if url.startswith("sqlite") else {},
         # Keep Korean readable in JSON columns so LIKE search on them works.
         json_serializer=lambda obj: json.dumps(obj, ensure_ascii=False),
+        **extra,
     )
 
     if url.startswith("sqlite"):
@@ -57,6 +59,11 @@ def init_db() -> None:
     from app.db import migrate  # noqa: PLC0415
 
     migrate.run(engine, _sqlite_path(get_settings().resolved_database_url))
+
+
+def is_sqlite() -> bool:
+    """SI-L: the app runs on SQLite (default) or PostgreSQL (DATABASE_URL=postgresql+psycopg://…)."""
+    return engine.dialect.name == "sqlite"
 
 
 def _sqlite_path(url: str) -> Path | None:

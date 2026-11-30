@@ -13,3 +13,4 @@ pypdf>=5.0  # PHASE F: PDF text + page numbers (BSD-3)
 openpyxl>=3.1  # PHASE F: XLSX cell text (MIT)
 python-pptx>=1.0  # PHASE F: PPTX slide text (MIT)
 reportlab>=4.2  # PHASE H: report PDF export (BSD); font: app/assets/fonts (NanumGothic, OFL)
+psycopg[binary]>=3.2,<3.3  # SI-L: PostgreSQL driver (LGPL-3.0; binary wheel bundles libpq). Only used when DATABASE_URL is postgresql+psycopg://

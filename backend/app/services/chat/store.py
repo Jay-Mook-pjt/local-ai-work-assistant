@@ -111,7 +111,12 @@ def run(session_factory, answer_id: str, *, today: date | None = None, chat=None
         question = db.scalar(select(ChatMessage).where(ChatMessage.session_id == s.id, ChatMessage.role == "user", ChatMessage.created_at <= msg.created_at)
                              .order_by(ChatMessage.created_at.desc()).limit(1))
         try:
-            r = orch.answer(db, question.content, session_project_id=s.project_id, history=_history(db, s.id, question), today=today, chat=chat)
+            from app.core import access  # noqa: PLC0415
+            from app.models import User  # noqa: PLC0415
+
+            allowed = access.visible_project_ids(db, db.get(User, s.user_id))  # SI-K: what the asking user may see, read at answer time
+            r = orch.answer(db, question.content, session_project_id=s.project_id, history=_history(db, s.id, question), today=today, chat=chat,
+                            allowed=allowed)
         except Exception as exc:  # noqa: BLE001 - the answer must end in a visible state
             log.exception("Chat answer %s failed", answer_id)
             db.rollback()

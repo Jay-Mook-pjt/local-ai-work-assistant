@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import DB
 from app.core import audit
 from app.core import auth as core
+from app.core import access
 from app.core.security import client_ip, current_user
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -48,6 +49,7 @@ def _set_cookie(resp: Response, token: str) -> None:
 
 
 @router.get("/status", response_model=AuthStatus)
+@access.policy("public")
 def status(request: Request, db: DB) -> AuthStatus:
     u = core.user_for_token(db, request.cookies.get(core.COOKIE))
     has = core.has_users(db)
@@ -56,6 +58,7 @@ def status(request: Request, db: DB) -> AuthStatus:
 
 
 @router.post("/setup", response_model=AuthStatus)
+@access.policy("public")
 def setup(body: SetupIn, request: Request, response: Response, db: DB) -> AuthStatus:
     """Creates the FIRST account only, with the one-time code that only this Mac can read."""
     ip = client_ip(request)
@@ -77,6 +80,7 @@ def setup(body: SetupIn, request: Request, response: Response, db: DB) -> AuthSt
 
 
 @router.post("/login", response_model=AuthStatus)
+@access.policy("public")
 def login(body: Credentials, request: Request, response: Response, db: DB) -> AuthStatus:
     ip = client_ip(request)
     try:
@@ -90,6 +94,7 @@ def login(body: Credentials, request: Request, response: Response, db: DB) -> Au
 
 
 @router.post("/logout", status_code=204)
+@access.policy("public")
 def logout(request: Request, response: Response, db: DB) -> Response:
     u = current_user(request)
     core.logout(db, request.cookies.get(core.COOKIE))
@@ -100,6 +105,7 @@ def logout(request: Request, response: Response, db: DB) -> Response:
 
 
 @router.post("/password", status_code=204)
+@access.policy("login")
 def change_password(body: PasswordChange, request: Request, db: DB) -> Response:
     u = current_user(request)
     if u is None:

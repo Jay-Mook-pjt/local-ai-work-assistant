@@ -1,7 +1,8 @@
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from app.api.deps import DB, MeetingDep
+from app.api.deps import DB, MeetingMail
+from app.core import access
 from app.core.security import audit_request
 from app.config import get_settings
 from app.schemas.meeting import EmailHistoryOut
@@ -53,7 +54,8 @@ def _raise(exc: email_service.EmailError) -> None:
 
 
 @router.get("/meetings/{id}/email/draft", response_model=EmailDraftOut)
-def draft(meeting: MeetingDep, db: DB) -> EmailDraftOut:
+@access.policy("mail.send")
+def draft(meeting: MeetingMail, db: DB) -> EmailDraftOut:
     minutes = meeting_service.minutes_out(db, meeting.id)
     if minutes is None:
         raise HTTPException(409, "회의록이 아직 없습니다.")
@@ -63,7 +65,8 @@ def draft(meeting: MeetingDep, db: DB) -> EmailDraftOut:
 
 
 @router.post("/meetings/{id}/email/preview", response_model=EmailPreviewOut)
-def preview(meeting: MeetingDep, body: EmailRequest, db: DB) -> EmailPreviewOut:
+@access.policy("mail.send")
+def preview(meeting: MeetingMail, body: EmailRequest, db: DB) -> EmailPreviewOut:
     """Shows exactly what would be sent. Nothing is sent and no file is written."""
     try:
         p = email_service.prepare(db, meeting, body.to, body.cc, body.subject, body.body, body.attach_docx)
@@ -77,7 +80,8 @@ def preview(meeting: MeetingDep, body: EmailRequest, db: DB) -> EmailPreviewOut:
 
 
 @router.post("/meetings/{id}/email/send", response_model=EmailHistoryOut)
-def send(meeting: MeetingDep, body: EmailSendRequest, db: DB, request: Request) -> EmailHistoryOut:
+@access.policy("mail.send")
+def send(meeting: MeetingMail, body: EmailSendRequest, db: DB, request: Request) -> EmailHistoryOut:
     """Sends only with explicit confirmation of an unchanged preview (see email_service)."""
     if not body.confirm:
         raise HTTPException(400, "발송 확인이 필요합니다.")
@@ -95,6 +99,7 @@ def send(meeting: MeetingDep, body: EmailSendRequest, db: DB, request: Request) 
 
 
 @router.post("/email/test-connection")
+@access.policy("admin")
 def test_connection() -> dict[str, str]:
     """Logs in to the SMTP server without sending anything."""
     try:

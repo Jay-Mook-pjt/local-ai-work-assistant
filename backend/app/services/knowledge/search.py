@@ -68,6 +68,32 @@ def _fts_phrase(feature: str) -> str:
     return '"' + feature.replace('"', '""') + '"'
 
 
+def _word_index(db: Session, project_id: str, feats: list[str]) -> tuple[dict[str, int], list[str]]:
+    """Per-word document counts and the candidate chunk ids (best first) from the word index (chunks_fts).
+    SQLite: FTS5 MATCH + bm25. PostgreSQL (SI-L): the same words through to_tsvector('simple') + ts_rank —
+    only the order of the candidates can differ; the final score is computed below the same way for both."""
+    scope = "project_id = :p AND source_kind = 'KNOWLEDGE'"
+    if db.get_bind().dialect.name == "sqlite":
+        df = {
+            f: db.execute(text(f"SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH :m AND {scope}"), {"m": _fts_phrase(f), "p": project_id}).scalar() or 0
+            for f in feats
+        }
+        match = " OR ".join(_fts_phrase(f) for f in feats)
+        ids = [r[0] for r in db.execute(
+            text(f"SELECT chunk_id FROM chunks_fts WHERE chunks_fts MATCH :m AND {scope} ORDER BY bm25(chunks_fts) LIMIT :k"),
+            {"m": match, "p": project_id, "k": MAX_CANDIDATES},
+        )]
+        return df, ids
+    vec = "to_tsvector('simple', terms)"
+    df = {f: db.execute(text(f"SELECT count(*) FROM chunks_fts WHERE {vec} @@ phraseto_tsquery('simple', :m) AND {scope}"),
+                        {"m": f, "p": project_id}).scalar() or 0 for f in feats}
+    params: dict = {f"f{i}": f for i, f in enumerate(feats)} | {"p": project_id, "k": MAX_CANDIDATES}
+    query = " || ".join(f"phraseto_tsquery('simple', :f{i})" for i in range(len(feats)))  # OR of the words
+    ids = [r[0] for r in db.execute(
+        text(f"SELECT chunk_id FROM chunks_fts WHERE {vec} @@ ({query}) AND {scope} ORDER BY ts_rank({vec}, ({query})) DESC, chunk_id LIMIT :k"), params)]
+    return df, ids
+
+
 def snippet(body: str, words: list[str], size: int = SNIPPET_CHARS) -> str:
     """A window around the first matched word (falls back to the start)."""
     flat = re.sub(r"\s+", " ", body).strip()
@@ -111,16 +137,7 @@ def search_documents(db: Session, project_id: str, q: hs.Query, *, date_from: da
     feats = sorted({f for _, fs in qwords.values() for f in fs})
     if not feats:
         return [], n
-    scope = "project_id = :p AND source_kind = 'KNOWLEDGE'"
-    df = {
-        f: db.execute(text(f"SELECT count(*) FROM chunks_fts WHERE chunks_fts MATCH :m AND {scope}"), {"m": _fts_phrase(f), "p": project_id}).scalar() or 0
-        for f in feats
-    }
-    match = " OR ".join(_fts_phrase(f) for f in feats)
-    ids = [r[0] for r in db.execute(
-        text(f"SELECT chunk_id FROM chunks_fts WHERE chunks_fts MATCH :m AND {scope} ORDER BY bm25(chunks_fts) LIMIT :k"),
-        {"m": match, "p": project_id, "k": MAX_CANDIDATES},
-    )]
+    df, ids = _word_index(db, project_id, feats)
     if not ids:
         return [], n
     rows = db.execute(

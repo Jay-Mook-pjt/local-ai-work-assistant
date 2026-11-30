@@ -4,7 +4,7 @@ from sqlalchemy import inspect, select, text
 
 from app.db.session import _add_missing_columns, engine
 from app.models import ActionItem, Meeting, MeetingMinutes, ProjectDecision, ProjectMemory
-from tests.conftest import make_meeting
+from tests.conftest import make_meeting, sqlite_only
 
 
 def make_project(client, **overrides) -> dict:
@@ -162,6 +162,7 @@ def test_deleting_a_meeting_does_not_touch_the_project(client, db):
 # --- migration --------------------------------------------------------------------
 
 
+@sqlite_only
 def test_migration_adds_project_columns_with_fk_and_index_without_data_loss():
     """An existing (pre-PHASE 8) database: meetings/action_items without the new columns."""
     with engine.begin() as conn:

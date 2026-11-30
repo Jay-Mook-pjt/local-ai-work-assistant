@@ -61,6 +61,9 @@ class Meeting(Base):
     speaker_names: Mapped[dict[str, str] | None] = mapped_column(JSON, nullable=True)
     # PHASE 8: owning project (optional). Removing a project only unlinks its meetings.
     project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    # SI-K: who registered it (username). A meeting without a project is visible to its registrant and ADMIN only;
+    # NULL (meetings from before SI-K) = ADMIN only.
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
     project: Mapped["Project | None"] = relationship(lazy="selectin")
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
@@ -663,6 +666,8 @@ class Contact(Base):
     memo: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Optional: the project this person usually receives mail for (offered first when writing about it).
     project_id: Mapped[str | None] = mapped_column(ForeignKey("projects.id", ondelete="SET NULL"), nullable=True, index=True)
+    # SI-K: who added it (username); a contact without a project is visible to that user and ADMIN only (NULL = ADMIN only)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, onupdate=utcnow)
 
@@ -890,7 +895,7 @@ class IntelCache(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     kind: Mapped[str] = mapped_column(String(30))  # snapshot | briefing_inputs | risks …
-    fingerprint: Mapped[str] = mapped_column(String(64))
+    fingerprint: Mapped[str] = mapped_column(Text)  # SI-L: "v<n>:<sha256>[:extra]" is longer than 64 (SQLite never enforced it; PostgreSQL does)
     payload: Mapped[dict[str, Any]] = mapped_column(JSON)
     hits: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)

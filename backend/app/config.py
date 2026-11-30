@@ -24,7 +24,9 @@ class Settings(BaseSettings):
     backend_port: int = 8000
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 
-    database_url: str = "sqlite:///database/meeting.db"
+    database_url: str = "sqlite:///database/meeting.db"  # SI-L: or postgresql+psycopg://user:password@127.0.0.1:5432/lawa
+    # SI-L: where backups go. Empty = beside the SQLite file (database/backups/), or database/backups/ for PostgreSQL.
+    backup_dir: Path | None = None
     storage_dir: Path = Path("storage")
     # Local model folders (see app/services/model_store.py); preferred over the HF cache.
     models_dir: Path = Path("models")
@@ -87,6 +89,15 @@ class Settings(BaseSettings):
     @classmethod
     def _resolve_dir(cls, v: Path) -> Path:
         return v if v.is_absolute() else (PROJECT_ROOT / v).resolve()
+
+    @property
+    def resolved_backup_dir(self) -> Path:
+        if self.backup_dir is not None:
+            return self.backup_dir if self.backup_dir.is_absolute() else (PROJECT_ROOT / self.backup_dir).resolve()
+        url = self.resolved_database_url
+        if url.startswith("sqlite:///"):
+            return Path(url[len("sqlite:///"):]).parent / "backups"
+        return PROJECT_ROOT / "database" / "backups"
 
     @property
     def resolved_database_url(self) -> str:

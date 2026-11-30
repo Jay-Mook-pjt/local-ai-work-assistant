@@ -1,10 +1,8 @@
 """PI-1: Project Intelligence data structure — normalised continuity findings, task mentions,
 data fingerprint + cache, project snapshot (ids for every source), project isolation, migration backfill."""
 
-import importlib.util
 import json
 from datetime import date
-from pathlib import Path
 
 import pytest
 from sqlalchemy import func, select, text
@@ -137,11 +135,10 @@ def test_sync_failure_never_breaks_the_caller(db, data_meeting, monkeypatch):
 
 
 def _migration():
-    path = Path(__file__).parents[1] / "migrations" / "0003_intelligence_backfill.py"
-    spec = importlib.util.spec_from_file_location("m0003", path)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    from app.db import migrate
+    from app.db.session import engine
+
+    return next(m for m in migrate.discover() if m.version == 3).load(engine.dialect.name)  # SI-L: the PostgreSQL twin on PostgreSQL
 
 
 def test_migration_backfills_once_and_leaves_the_json(db, data_meeting):
@@ -157,7 +154,7 @@ def test_migration_backfills_once_and_leaves_the_json(db, data_meeting):
     assert len(rows) == len(findings.map_continuity(SAMPLE, meeting_id=m.id, project_id=m.project_id)) and all(r.origin == "MIGRATED" for r in rows)
     assert db.scalar(select(func.count()).select_from(TaskMention).where(TaskMention.kind == "RAISED")) == 1
     raw = db.execute(text("SELECT continuity FROM meeting_minutes WHERE meeting_id=:m"), {"m": m.id}).scalar()
-    assert json.loads(raw) == SAMPLE  # source JSON untouched
+    assert (json.loads(raw) if isinstance(raw, str) else raw) == SAMPLE  # source JSON untouched (PostgreSQL returns it decoded)
     # a later live sync takes the migrated rows over instead of duplicating them
     findings.sync_meeting(db, m)
     assert db.scalar(select(func.count()).select_from(ContinuityFinding)) == len(rows)

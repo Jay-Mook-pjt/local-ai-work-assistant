@@ -81,7 +81,7 @@ cd backend
 | 프로젝트 소스 | Git 저장소 | — | `git clone` 또는 압축 |
 | STT·화자 분리 모델 | `models/` | 1.5GB | `model_store fetch` → `model_store verify --load` |
 | LLM 모델 | `~/.ollama/models` 중 선택 모델 | qwen3:14b 9.3GB | `scripts/offline/ollama-models.sh export <폴더> qwen3:14b` |
-| Python 패키지 | `wheelhouse/` (wheel 132개) | 375MB | 아래 6장 |
+| Python 패키지 | `wheelhouse/` (wheel 134개, SI-L psycopg 2개 추가) | 약 378MB | 아래 6장 |
 | Python 버전 고정 목록 | `backend/requirements.lock.txt` | — | `uv pip freeze` (저장소에 포함) |
 | Python 3.12 런타임 | `~/.local/share/uv/python/cpython-3.12.16-macos-aarch64-none` | 약 70MB | uv가 설치한 것을 복사 ⏳ |
 | Frontend 의존성·빌드 | `frontend/node_modules`, `frontend/.next` | 511MB / 223MB | `npm ci && npm run build` |

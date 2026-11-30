@@ -33,6 +33,7 @@ def _err(exc: project_service.ProjectError) -> HTTPException:
 
 
 @router.get("", response_model=list[ProjectOut])
+@access.policy("login")
 def list_projects(
     db: DB,
     request: Request,
@@ -45,6 +46,7 @@ def list_projects(
 
 
 @router.post("", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
+@access.policy("login")
 def create_project(body: ProjectIn, db: DB, request: Request) -> ProjectOut:
     user = current_user(request)
     if not access.can_create_project(user):
@@ -60,6 +62,7 @@ def create_project(body: ProjectIn, db: DB, request: Request) -> ProjectOut:
 
 
 @router.get("/{project_id}", response_model=ProjectOut)
+@access.policy("project.view")
 def get_project(project_id: ProjectId, db: DB) -> ProjectOut:
     try:
         return project_service.to_out(db, project_service.get(db, project_id))
@@ -68,6 +71,7 @@ def get_project(project_id: ProjectId, db: DB) -> ProjectOut:
 
 
 @router.put("/{project_id}", response_model=ProjectOut)
+@access.policy("project.edit")
 def update_project(project_id: ProjectId, body: ProjectIn, db: DB, request: Request) -> ProjectOut:
     """Full update. Archiving = status ARCHIVED (keeps everything, hidden from the default list)."""
     access.require(db, request, "project.edit", project_id)
@@ -80,6 +84,7 @@ def update_project(project_id: ProjectId, body: ProjectIn, db: DB, request: Requ
 
 
 @router.get("/{project_id}/delete-preview", response_model=ProjectDeletePreview)
+@access.policy("project.delete")
 def delete_preview(project_id: ProjectId, db: DB, request: Request) -> ProjectDeletePreview:
     access.require(db, request, "project.delete", project_id)
     try:
@@ -89,6 +94,7 @@ def delete_preview(project_id: ProjectId, db: DB, request: Request) -> ProjectDe
 
 
 @router.delete("/{project_id}", response_model=ProjectDeleteResult)
+@access.policy("project.delete")
 def delete_project(project_id: ProjectId, db: DB, request: Request, confirm_code: Annotated[str | None, Query(max_length=50)] = None) -> ProjectDeleteResult:
     """Requires ?confirm_code=<project_code>. Meetings and minutes are kept and only unlinked."""
     access.require(db, request, "project.delete", project_id)
@@ -104,6 +110,7 @@ def delete_project(project_id: ProjectId, db: DB, request: Request, confirm_code
 
 
 @router.get("/{project_id}/meetings", response_model=list[MeetingOut])
+@access.policy("project.view")
 def project_meetings(project_id: ProjectId, db: DB) -> list[MeetingOut]:
     try:
         return [MeetingOut.model_validate(m) for m in project_service.meetings(db, project_id)]
@@ -112,6 +119,7 @@ def project_meetings(project_id: ProjectId, db: DB) -> list[MeetingOut]:
 
 
 @router.get("/{project_id}/action-items", response_model=list[ProjectActionItemOut])
+@access.policy("project.view")
 def project_action_items(project_id: ProjectId, db: DB) -> list[ProjectActionItemOut]:
     try:
         return project_service.action_items(db, project_id)
@@ -120,6 +128,7 @@ def project_action_items(project_id: ProjectId, db: DB) -> list[ProjectActionIte
 
 
 @router.get("/{project_id}/decisions", response_model=ProjectDecisionsOut)
+@access.policy("project.view")
 def project_decisions(project_id: ProjectId, db: DB) -> ProjectDecisionsOut:
     try:
         return project_service.decisions(db, project_id)
@@ -128,6 +137,7 @@ def project_decisions(project_id: ProjectId, db: DB) -> ProjectDecisionsOut:
 
 
 @router.get("/{project_id}/issues", response_model=ProjectIssuesOut)
+@access.policy("project.view")
 def project_issues(project_id: ProjectId, db: DB) -> ProjectIssuesOut:
     try:
         return project_service.issues(db, project_id)
@@ -136,6 +146,7 @@ def project_issues(project_id: ProjectId, db: DB) -> ProjectIssuesOut:
 
 
 @router.get("/{project_id}/memory", response_model=list[ProjectMemoryOut])
+@access.policy("project.view")
 def project_memory(project_id: ProjectId, db: DB) -> list[ProjectMemoryOut]:
     try:
         return project_service.memories_out(db, project_id)
@@ -147,6 +158,7 @@ def project_memory(project_id: ProjectId, db: DB) -> list[ProjectMemoryOut]:
 
 
 @router.post("/{project_id}/history-search", response_model=HistoryContextOut)
+@access.policy("project.view")
 def history_search(project_id: ProjectId, body: HistorySearchIn, db: DB) -> HistoryContextOut:
     """Earlier meetings of THIS project relevant to a new meeting (agenda first, then open work,
     related decisions, recency). Read-only; nothing outside the project is searched."""
@@ -158,6 +170,7 @@ def history_search(project_id: ProjectId, body: HistorySearchIn, db: DB) -> Hist
 
 
 @router.get("/{project_id}/exports", response_model=list[ProjectExportOut])
+@access.policy("project.view")
 def project_exports(project_id: ProjectId, db: DB) -> list[ProjectExportOut]:
     """Generated minutes DOCX of this project's meetings (uploaded work documents arrive in PHASE F)."""
     try:

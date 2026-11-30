@@ -38,7 +38,7 @@ def test_current_database_is_at_the_latest_version():
     with engine.connect() as conn:
         versions = [v for (v,) in conn.execute(text("SELECT version FROM schema_version ORDER BY version"))]
         assert versions == [m.version for m in migrate.discover()]
-        conn.execute(text("SELECT terms FROM chunks_fts LIMIT 1")).all()  # FTS5 table exists
+        conn.execute(text("SELECT terms FROM chunks_fts LIMIT 1")).all()  # the word index exists (FTS5 on SQLite, a table on PostgreSQL)
 
 
 def _old_db(path: Path) -> None:

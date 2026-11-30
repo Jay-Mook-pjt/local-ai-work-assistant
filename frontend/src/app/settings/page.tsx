@@ -9,6 +9,7 @@ import { applyTheme, useThemePref, type ThemePref } from "@/components/layout/Th
 import { useAsync } from "@/hooks/useAsync";
 import { api } from "@/services/api";
 import { getSettings, testSmtpConnection, updateSettings } from "@/services/meetings";
+import { getAccess } from "@/services/si";
 
 function PasswordCard() {
   const [current, setCurrent] = useState("");
@@ -153,10 +154,14 @@ const THEMES: { id: ThemePref; label: string }[] = [
 
 export default function SettingsPage() {
   const theme = useThemePref();
+  const access = useAsync(() => getAccess(), []);
 
   return (
     <>
       <PageHeader title="설정" description="시스템 상태, AI 모델, 화면 설정을 확인합니다." />
+      {access.data && access.data.system_role !== "ADMIN" && (
+        <Alert tone="info">AI 모델, 메일 서버 확인, 용어집, 위험 판단 기준, 의미 기반 검색은 관리자만 바꿀 수 있습니다. 화면 설정과 내 비밀번호는 직접 바꿀 수 있습니다.</Alert>
+      )}
       <div className="grid gap-6 xl:grid-cols-2">
         <SystemStatus />
 

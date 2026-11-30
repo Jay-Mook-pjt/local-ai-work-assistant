@@ -9,7 +9,8 @@ from sqlalchemy import select
 
 from app.api.deps import DB
 from app.config import get_settings
-from app.core.security import actor, audit_request
+from app.core import access
+from app.core.security import actor, audit_request, current_user
 from app.models import Contact, EmailHistory, Meeting, OutboundEmail, Project, Report
 from app.services import email_service, mail
 from app.services.email_service import EmailError
@@ -61,31 +62,43 @@ def _contacts_out(db: DB, rows: list[Contact]) -> list[ContactOut]:
 
 
 @router.get("/contacts", response_model=list[ContactOut])
-def list_contacts(db: DB, q: Annotated[str | None, Query(max_length=100)] = None,
+@access.policy("login")
+def list_contacts(db: DB, request: Request, q: Annotated[str | None, Query(max_length=100)] = None,
                   project: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None) -> list[ContactOut]:
-    return _contacts_out(db, mail.list_contacts(db, q, project))
+    vis = access.Visible(db, current_user(request))  # SI-K: contacts of the user's projects + their own without a project
+    return _contacts_out(db, [c for c in mail.list_contacts(db, q, project) if vis.project_ok(c.project_id, c.created_by)])
 
 
 @router.post("/contacts", response_model=ContactOut, status_code=status.HTTP_201_CREATED)
+@access.policy("contact.manage")
 def create_contact(body: ContactIn, db: DB, request: Request) -> ContactOut:
+    if body.project_id and db.get(Project, body.project_id) is not None:
+        access.require(db, request, "contact.manage", body.project_id)
     try:
         c = mail.create_contact(db, **body.model_dump())
     except EmailError as exc:
         _raise(exc)
+    c.created_by = actor(request)
+    db.commit()
     audit_request(db, request, "CONTACT_CREATE", target_type="contact", target_id=c.id, detail={"email": c.email})
     return _contacts_out(db, [c])[0]
 
 
-def _contact(db: DB, contact_id: str) -> Contact:
+def _contact(db: DB, contact_id: str, request: Request) -> Contact:
+    """SI-K: contact.manage in the contact's project; a contact without a project: whoever added it (and ADMIN)."""
     c = db.get(Contact, contact_id)
     if c is None:
         raise HTTPException(404, "연락처를 찾을 수 없습니다.")
+    access.require_on(db, request, "contact.manage", c.project_id, c.created_by, not_found="연락처를 찾을 수 없습니다.", target=("contact", c.id))
     return c
 
 
 @router.put("/contacts/{contact_id}", response_model=ContactOut)
+@access.policy("contact.manage")
 def update_contact(contact_id: Id, body: ContactIn, db: DB, request: Request) -> ContactOut:
-    c = _contact(db, contact_id)
+    c = _contact(db, contact_id, request)
+    if body.project_id and body.project_id != c.project_id and db.get(Project, body.project_id) is not None:
+        access.require(db, request, "contact.manage", body.project_id)
     try:
         mail.update_contact(db, c, **body.model_dump())
     except EmailError as exc:
@@ -96,8 +109,9 @@ def update_contact(contact_id: Id, body: ContactIn, db: DB, request: Request) ->
 
 
 @router.delete("/contacts/{contact_id}", status_code=status.HTTP_204_NO_CONTENT)
+@access.policy("contact.manage")
 def delete_contact(contact_id: Id, db: DB, request: Request) -> Response:
-    c = _contact(db, contact_id)
+    c = _contact(db, contact_id, request)
     detail = {"email": c.email, "name": c.name}
     db.delete(c)
     db.commit()
@@ -188,13 +202,30 @@ def _sender() -> str | None:
     return f"{s.smtp_from_name} <{s.smtp_from}>" if s.smtp_from else None
 
 
+def _check_source(db: DB, request: Request, body: SourceIn) -> None:
+    """SI-K: mail.send in the report's projects (a meeting report: its meeting) / in the project of a status mail."""
+    from app.services.report import service as report_service  # noqa: PLC0415
+
+    user = current_user(request)
+    if body.kind == "REPORT" and body.report_id and (r := db.get(Report, body.report_id)) is not None:
+        if not report_service.allowed(db, user, r, "mail.send"):
+            visible = report_service.allowed(db, user, r, "project.view")
+            audit_request(db, request, "ACCESS_DENIED", target_type="report", target_id=r.id, project_id=r.project_id,
+                          detail={"permission": "mail.send", "path": request.url.path, "method": request.method, "status": 403 if visible else 404})
+            raise HTTPException(403 if visible else 404, "이 작업 권한이 없습니다 (메일 작성·발송)." if visible else "보고서를 찾을 수 없습니다.")
+    if body.kind == "PROJECT_STATUS" and body.project_id and db.get(Project, body.project_id) is not None:
+        access.require(db, request, "mail.send", body.project_id)
+
+
 def _att(a: mail.Attachment) -> AttachmentOut:
     return AttachmentOut(key=a.key, name=a.name, size=a.size, label=a.label)
 
 
 @router.post("/outbound/draft", response_model=DraftOut)
-def draft(body: SourceIn, db: DB) -> DraftOut:
+@access.policy("mail.send")
+def draft(body: SourceIn, db: DB, request: Request) -> DraftOut:
     """A starting text built from the DB (no AI) and the files that may be attached. Nothing is sent."""
+    _check_source(db, request, body)
     try:
         src = mail.load_source(db, body.kind, body.report_id, body.project_id)
         subject, text = mail.draft(db, src)
@@ -202,14 +233,17 @@ def draft(body: SourceIn, db: DB) -> DraftOut:
     except EmailError as exc:
         _raise(exc)
     problem = email_service.config_problem()
-    suggested = mail.list_contacts(db, project=src.project.id) if src.project else []
+    vis = access.Visible(db, current_user(request))
+    suggested = [c for c in mail.list_contacts(db, project=src.project.id) if vis.project_ok(c.project_id, c.created_by)] if src.project else []
     return DraftOut(subject=subject, body=text, attachments=[_att(a) for a in atts], suggested=_contacts_out(db, suggested), smtp_ready=problem is None,
                     smtp_problem=problem, sender=_sender(), max_attachment_mb=get_settings().email_max_attachment_mb)
 
 
 @router.post("/outbound/summary", response_model=SummaryOut)
-def summary(body: SourceIn, db: DB) -> SummaryOut:
+@access.policy("mail.send")
+def summary(body: SourceIn, db: DB, request: Request) -> SummaryOut:
     """Optional AI opening summary from the same draft text; the user edits it before previewing."""
+    _check_source(db, request, body)
     try:
         src = mail.load_source(db, body.kind, body.report_id, body.project_id)
         text, notes = mail.ai_summary(db, src)
@@ -223,8 +257,10 @@ def _prepare(db: DB, b: ComposeIn) -> mail.Prepared:
 
 
 @router.post("/outbound/preview", response_model=PreviewOut)
-def preview(body: ComposeIn, db: DB) -> PreviewOut:
+@access.policy("mail.send")
+def preview(body: ComposeIn, db: DB, request: Request) -> PreviewOut:
     """Exactly what would be sent (recipients, subject, body, attachments). Nothing is sent."""
+    _check_source(db, request, body)
     try:
         p = _prepare(db, body)
     except EmailError as exc:
@@ -235,8 +271,10 @@ def preview(body: ComposeIn, db: DB) -> PreviewOut:
 
 
 @router.post("/outbound/send", response_model=HistoryRow)
+@access.policy("mail.send")
 def send(body: SendIn, db: DB, request: Request) -> HistoryRow:
     """Sends only with confirm=true and the hash of an unchanged preview."""
+    _check_source(db, request, body)
     if not body.confirm:
         raise HTTPException(400, "발송 확인이 필요합니다.")
     try:
@@ -267,18 +305,20 @@ def _rows(db: DB, meeting_mails: list[tuple[EmailHistory, Meeting]], outbound: l
 
 
 @router.get("/emails/history", response_model=list[HistoryRow])
-def history(db: DB, project: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
+@access.policy("login")
+def history(db: DB, request: Request, project: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
             kind: Annotated[str | None, Query(pattern=r"^(MINUTES|REPORT|PROJECT_STATUS)$")] = None,
             status_: Annotated[str | None, Query(alias="status", pattern=r"^(SENT|FAILED)$")] = None) -> list[HistoryRow]:
     """Every mail sent from the app: meeting minutes (email_history) + reports / project status (outbound_emails)."""
     mm, ob = [], []
+    vis = access.Visible(db, current_user(request))  # SI-K: mail about what the user may see; their own sends without a project
     if kind in (None, "MINUTES"):
         stmt = select(EmailHistory, Meeting).join(Meeting, Meeting.id == EmailHistory.meeting_id).order_by(EmailHistory.sent_at.desc()).limit(500)
         if project:
             stmt = stmt.where(Meeting.project_id == project)
         if status_:
             stmt = stmt.where(EmailHistory.status == status_)
-        mm = list(db.execute(stmt).all())
+        mm = list(db.execute(access.where(stmt, vis.meeting_clause())).all())
     if kind in (None, "REPORT", "PROJECT_STATUS"):
         stmt = select(OutboundEmail).order_by(OutboundEmail.sent_at.desc()).limit(500)
         if kind:
@@ -287,5 +327,5 @@ def history(db: DB, project: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}
             stmt = stmt.where(OutboundEmail.project_id == project)
         if status_:
             stmt = stmt.where(OutboundEmail.status == status_)
-        ob = list(db.scalars(stmt))
+        ob = list(db.scalars(access.where(stmt, vis.owned_clause(OutboundEmail.project_id, OutboundEmail.sent_by))))
     return _rows(db, mm, ob)

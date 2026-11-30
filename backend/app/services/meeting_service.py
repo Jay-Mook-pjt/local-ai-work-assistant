@@ -58,10 +58,10 @@ def get_meeting(db: Session, meeting_id: str) -> Meeting:
     return m
 
 
-def create_meeting(db: Session, data: MeetingCreate) -> Meeting:
+def create_meeting(db: Session, data: MeetingCreate, created_by: str | None = None) -> Meeting:
     if data.project_id:
         _usable_project(db, data.project_id)
-    m = Meeting(**data.model_dump(), status="PENDING")
+    m = Meeting(**data.model_dump(), status="PENDING", created_by=created_by)
     db.add(m)
     db.commit()
     db.refresh(m)
@@ -77,9 +77,12 @@ def list_meetings(
     status: str | None = None,
     limit: int = 200,
     project: str | None = None,
+    visible=None,
 ) -> list[Meeting]:
-    """`project`: a project id, or "none" for meetings without a project."""
+    """`project`: a project id, or "none" for meetings without a project. `visible` (access.Visible): only what the user may see."""
     stmt = select(Meeting).options(selectinload(Meeting.audio))
+    if visible is not None and (c := visible.meeting_clause()) is not None:
+        stmt = stmt.where(c)
     if project == "none":
         stmt = stmt.where(Meeting.project_id.is_(None))
     elif project:
@@ -220,7 +223,7 @@ def update_action_status(db: Session, meeting_id: str, item_id: str, status: str
     return row
 
 
-def list_action_items(db: Session, status: str | None = None, assignee: str | None = None, limit: int = 500) -> list[ActionItemWithMeeting]:
+def list_action_items(db: Session, status: str | None = None, assignee: str | None = None, limit: int = 500, visible=None) -> list[ActionItemWithMeeting]:
     order = case({"DELAYED": 0, "IN_PROGRESS": 1, "PENDING": 2, "UNKNOWN": 3, "ON_HOLD": 4, "DONE": 5, "COMPLETED": 5, "CANCELLED": 6}, value=ActionItem.status, else_=3)
     stmt = (
         select(ActionItem, Meeting.title, Meeting.meeting_date)
@@ -234,32 +237,43 @@ def list_action_items(db: Session, status: str | None = None, assignee: str | No
         stmt = stmt.where(ActionItem.status == status)
     if assignee:
         stmt = stmt.where(ActionItem.assignee == assignee)
+    if visible is not None and (c := visible.task_clause()) is not None:
+        stmt = stmt.where(c)
     return [
         ActionItemWithMeeting(**ActionItemOut.model_validate(a).model_dump(), meeting_id=a.meeting_id, meeting_title=title, meeting_date=d)
         for a, title, d in db.execute(stmt)
     ]
 
 
-def dashboard(db: Session) -> DashboardOut:
+def dashboard(db: Session, visible=None) -> DashboardOut:
+    """`visible` (access.Visible, SI-K): counts and lists only over what the user may see (None / ADMIN: everything)."""
     today = date.today()
     month_start = today.replace(day=1)
-    titles = dict(db.execute(select(Meeting.id, Meeting.title)).all())
-    active = db.scalars(
-        select(Job).where(Job.status.in_([*ACTIVE_JOB_STATUSES, "FAILED"])).order_by(Job.updated_at.desc()).limit(20)
-    ).all()
+    mc = visible.meeting_clause() if visible is not None else None
+    tc = visible.task_clause() if visible is not None else None
+
+    def mw(stmt):  # meetings the user may see
+        return stmt if mc is None else stmt.where(mc)
+
+    seen = None if mc is None else select(Meeting.id).where(mc)
+    titles = dict(db.execute(mw(select(Meeting.id, Meeting.title))).all())
+    jobs = select(Job).where(Job.status.in_([*ACTIVE_JOB_STATUSES, "FAILED"]))
+    active = db.scalars((jobs if seen is None else jobs.where(Job.meeting_id.in_(seen))).order_by(Job.updated_at.desc()).limit(20)).all()
     # Only show a job if it is still the meeting's latest (a retried FAILED job is history).
-    latest = dict(db.execute(select(Meeting.id, Meeting.latest_job_id)).all())
+    latest = dict(db.execute(mw(select(Meeting.id, Meeting.latest_job_id))).all())
     active = [j for j in active if latest.get(j.meeting_id) == j.id][:5]
-    docs = db.scalars(select(Document).order_by(Document.created_at.desc()).limit(5)).all()
+    dq = select(Document) if seen is None else select(Document).where(Document.meeting_id.in_(seen))
+    docs = db.scalars(dq.order_by(Document.created_at.desc()).limit(5)).all()
+    open_q = select(func.count()).select_from(ActionItem).where(ActionItem.status.not_in(CLOSED_ACTION_STATUSES))
     return DashboardOut(
-        total_meetings=db.scalar(select(func.count()).select_from(Meeting)) or 0,
-        meetings_this_month=db.scalar(select(func.count()).select_from(Meeting).where(Meeting.meeting_date >= month_start)) or 0,
-        processing=db.scalar(select(func.count()).select_from(Meeting).where(Meeting.status.in_(ACTIVE_JOB_STATUSES), Meeting.latest_job_id.is_not(None))) or 0,
-        open_action_items=db.scalar(select(func.count()).select_from(ActionItem).where(ActionItem.status.not_in(CLOSED_ACTION_STATUSES))) or 0,
-        recent_meetings=[MeetingOut.model_validate(m) for m in db.scalars(select(Meeting).options(selectinload(Meeting.audio)).order_by(Meeting.created_at.desc()).limit(5))],
+        total_meetings=db.scalar(mw(select(func.count()).select_from(Meeting))) or 0,
+        meetings_this_month=db.scalar(mw(select(func.count()).select_from(Meeting).where(Meeting.meeting_date >= month_start))) or 0,
+        processing=db.scalar(mw(select(func.count()).select_from(Meeting).where(Meeting.status.in_(ACTIVE_JOB_STATUSES), Meeting.latest_job_id.is_not(None)))) or 0,
+        open_action_items=db.scalar(open_q if tc is None else open_q.where(tc)) or 0,
+        recent_meetings=[MeetingOut.model_validate(m) for m in db.scalars(mw(select(Meeting).options(selectinload(Meeting.audio))).order_by(Meeting.created_at.desc()).limit(5))],
         active_jobs=[ActiveJobOut(meeting_title=titles.get(j.meeting_id, "-"), **_job_dict(j)) for j in active],
         recent_documents=[RecentDocumentOut(meeting_title=titles.get(d.meeting_id, "-"), id=d.id, meeting_id=d.meeting_id, filename=d.filename, size_bytes=d.size_bytes, created_at=d.created_at) for d in docs],
-        recent_action_items=list_action_items(db, status="OPEN", limit=6),
+        recent_action_items=list_action_items(db, status="OPEN", limit=6, visible=visible),
     )
 
 

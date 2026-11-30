@@ -27,7 +27,10 @@ def _brief(p: Project | None) -> ProjectBrief | None:
     return ProjectBrief(id=p.id, name=p.name, project_code=p.project_code) if p else None
 
 
-def _scope(stmt, project: str | None):
+def _scope(stmt, project: str | None, visible=None):
+    """`visible` (access.Visible, SI-K): a task / minutes line follows its meeting's visibility."""
+    if visible is not None and (c := visible.meeting_clause()) is not None:
+        stmt = stmt.where(c)
     if project == "none":
         return stmt.where(Meeting.project_id.is_(None))
     if project:
@@ -47,9 +50,9 @@ def _out(a: ActionItem, m: Meeting, today: date, dups: list[DuplicateRef] | None
 
 def list_tasks(db: Session, *, project: str | None = None, status: str | None = "OPEN", assignee: str | None = None, due_from: date | None = None,
                due_to: date | None = None, overdue: bool = False, q: str | None = None, meeting_id: str | None = None, limit: int = 500,
-               today: date | None = None) -> list[TaskOut]:
+               today: date | None = None, visible=None) -> list[TaskOut]:
     today = today or date.today()
-    stmt = _scope(select(ActionItem, Meeting).join(Meeting, Meeting.id == ActionItem.meeting_id), project)
+    stmt = _scope(select(ActionItem, Meeting).join(Meeting, Meeting.id == ActionItem.meeting_id), project, visible)
     if status == "OPEN":
         stmt = stmt.where(ActionItem.status.not_in(T.CLOSED))
     elif status and status != "ALL":
@@ -143,8 +146,8 @@ def history(db: Session, task_id: str) -> list[ActionItemHistory]:
     return list(db.scalars(select(ActionItemHistory).where(ActionItemHistory.action_item_id == task_id).order_by(ActionItemHistory.created_at.desc())))
 
 
-def assignees(db: Session, project: str | None = None) -> list[str]:
-    stmt = _scope(select(ActionItem.assignee, func.count()).join(Meeting, Meeting.id == ActionItem.meeting_id), project)
+def assignees(db: Session, project: str | None = None, visible=None) -> list[str]:
+    stmt = _scope(select(ActionItem.assignee, func.count()).join(Meeting, Meeting.id == ActionItem.meeting_id), project, visible)
     return [a for a, _ in db.execute(stmt.group_by(ActionItem.assignee).order_by(func.count().desc())) if a and a != "미확인"]
 
 
@@ -160,7 +163,7 @@ def _matches(text: str, q: str | None) -> bool:
 
 
 def list_decisions(db: Session, *, project: str | None = None, q: str | None = None, date_from: date | None = None, date_to: date | None = None,
-                   kind: str = "ALL", status: str | None = None) -> list[DecisionRow]:
+                   kind: str = "ALL", status: str | None = None, visible=None) -> list[DecisionRow]:
     out: list[DecisionRow] = []
     if kind in ("ALL", "CONFIRMED"):
         stmt = select(ProjectDecision, Meeting).outerjoin(Meeting, Meeting.id == ProjectDecision.meeting_id).where(ProjectDecision.review_status == "CONFIRMED")
@@ -168,6 +171,8 @@ def list_decisions(db: Session, *, project: str | None = None, q: str | None = N
             stmt = stmt.where(False)  # confirmed decisions always belong to a project
         elif project:
             stmt = stmt.where(ProjectDecision.project_id == project)
+        if visible is not None and (c := visible.projects_clause(ProjectDecision.project_id)) is not None:
+            stmt = stmt.where(c)
         rows = list(db.execute(stmt))
         by_id = {d.id: d for d, _ in rows}
         replaced = {d.previous_decision_id: d for d, _ in rows if d.previous_decision_id}
@@ -184,7 +189,7 @@ def list_decisions(db: Session, *, project: str | None = None, q: str | None = N
                                    meeting_id=m.id if m else None, meeting_title=m.title if m else None, meeting_date=day, project=_brief(projects.get(d.project_id)),
                                    previous=prev.decision_content if prev else None, replaced_by=nxt.decision_content if nxt else None))
     if kind in ("ALL", "RECORDED") and not status:
-        stmt = _scope(select(MeetingMinutes, Meeting).join(Meeting, Meeting.id == MeetingMinutes.meeting_id), project)
+        stmt = _scope(select(MeetingMinutes, Meeting).join(Meeting, Meeting.id == MeetingMinutes.meeting_id), project, visible)
         for mn, m in db.execute(stmt):
             if not _in_range(m.meeting_date, date_from, date_to):
                 continue
@@ -215,7 +220,7 @@ def _attach_certainty(db: Session, rows: list[DecisionRow]) -> None:
 
 
 def list_issues(db: Session, *, project: str | None = None, q: str | None = None, date_from: date | None = None, date_to: date | None = None,
-                kind: str = "ALL", status: str | None = None) -> list[IssueRow]:
+                kind: str = "ALL", status: str | None = None, visible=None) -> list[IssueRow]:
     out: list[IssueRow] = []
     if kind in ("ALL", "CONFIRMED"):
         stmt = select(ProjectIssue, Meeting).outerjoin(Meeting, Meeting.id == ProjectIssue.meeting_id).where(ProjectIssue.review_status == "CONFIRMED")
@@ -223,6 +228,8 @@ def list_issues(db: Session, *, project: str | None = None, q: str | None = None
             stmt = stmt.where(False)
         elif project:
             stmt = stmt.where(ProjectIssue.project_id == project)
+        if visible is not None and (c := visible.projects_clause(ProjectIssue.project_id)) is not None:
+            stmt = stmt.where(c)
         rows = list(db.execute(stmt))
         projects = {p.id: p for p in db.scalars(select(Project).where(Project.id.in_({i.project_id for i, _ in rows})))}
         for i, m in rows:
@@ -231,7 +238,7 @@ def list_issues(db: Session, *, project: str | None = None, q: str | None = None
             out.append(IssueRow(kind="CONFIRMED", id=i.id, content=i.issue_title, status=i.status, severity=i.severity, meeting_id=m.id if m else None,
                                 meeting_title=m.title if m else None, meeting_date=m.meeting_date if m else None, project=_brief(projects.get(i.project_id))))
     if kind in ("ALL", "OPEN_ISSUE", "NEXT_CHECK") and not status:
-        stmt = _scope(select(MeetingMinutes, Meeting).join(Meeting, Meeting.id == MeetingMinutes.meeting_id), project)
+        stmt = _scope(select(MeetingMinutes, Meeting).join(Meeting, Meeting.id == MeetingMinutes.meeting_id), project, visible)
         for mn, m in db.execute(stmt):
             if not _in_range(m.meeting_date, date_from, date_to):
                 continue

@@ -38,6 +38,8 @@ export interface Access {
   system_role: SystemRole;
   role_label: string;
   can_create_project: boolean;
+  is_admin?: boolean; // SI-K
+  display_name?: string | null;
   project_id?: string;
   project_role?: ProjectRole | null;
   permissions?: Permission[];

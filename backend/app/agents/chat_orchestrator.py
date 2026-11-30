@@ -139,19 +139,21 @@ def answer(
     history: list[Turn] | None = None,
     today: date | None = None,
     chat: Callable[..., tuple] | None = None,
+    allowed: set[str] | None = None,
 ) -> Reply:
+    """`allowed` (SI-K): the project ids the asking user may see (None = every project, ADMIN)."""
     today = today or date.today()
     history = history or []
     kinds = u.intents(question)
     if kinds == [u.ACTION]:
         return Reply(ACTION_REPLY, "RULE", u.ACTION, {"how": "NONE", "projects": []})
 
-    scope = u.scope(db, question, session_project_id)
+    scope = u.scope(db, question, session_project_id, allowed)
     # Follow-up without a project name ("그중 지연된 건?") keeps the projects the previous question named.
     if scope.how == "ALL" and history and (prev := history[-1].scope) and prev.get("how") == "MENTIONED":
         from app.models import Project  # noqa: PLC0415
 
-        kept = [p for p in (db.get(Project, x["id"]) for x in prev.get("projects", [])) if p is not None]
+        kept = [p for p in (db.get(Project, x["id"]) for x in prev.get("projects", [])) if p is not None and (allowed is None or p.id in allowed)]
         if kept:
             scope = u.Scope(kept, "FOLLOW_UP")
     p = u.period(question, today)
@@ -159,7 +161,12 @@ def answer(
     notes = [scope.note] if scope.note else []
     if kinds == [u.REPORT]:
         notes.append("채팅 답변은 간단한 초안입니다. 버전 관리·DOCX/PDF 내보내기가 되는 정식 보고서 기능은 다음 단계(보고서)에서 제공합니다.")
+    if scope.foreign_only and not scope.projects:  # SI-K: the session's project is no longer visible to the user
+        return Reply(f"확인 불가: {scope.note} 새 대화를 시작하거나 프로젝트 관리자에게 구성원 등록을 요청하세요.", "RULE", kinds[0], scope_info, insufficient=True)
     if not scope.projects and kinds != [u.GENERAL]:
+        if allowed is not None:  # SI-K: a user who is in no project yet
+            return Reply("확인 불가: 볼 수 있는 프로젝트가 없습니다. 프로젝트 구성원으로 등록되면 업무 기록으로 답할 수 있습니다.", "RULE", kinds[0], scope_info,
+                         insufficient=True, notes=notes)
         return Reply("확인 불가: 등록된 프로젝트가 없습니다. 프로젝트를 만들고 회의를 연결하면 업무 기록으로 답할 수 있습니다.", "RULE", kinds[0], scope_info,
                      insufficient=True, notes=notes)
 

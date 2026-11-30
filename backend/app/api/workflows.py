@@ -8,7 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.api.deps import DB
-from app.core.security import actor, audit_request
+from app.core import access
+from app.core.security import actor, audit_request, current_user
 from app.models import Job, JobStep, Meeting, Project, Report, WorkflowExecution, WorkflowStepRun
 from app.workflows import WorkflowError, definitions  # noqa: F401 - registers the built-in workflows
 from app.workflows import engine
@@ -141,14 +142,20 @@ def _steps(db: DB, ex: WorkflowExecution) -> list[StepOut]:
     return out
 
 
-def _load(db: DB, ex_id: str) -> WorkflowExecution:
+NOT_FOUND = "워크플로 실행을 찾을 수 없습니다."
+
+
+def _load(db: DB, ex_id: str, request: Request, perm: str = "project.view") -> WorkflowExecution:
+    """SI-K: a run of a project → the permission there; a run without a project → whoever started it (and ADMIN)."""
     ex = db.get(WorkflowExecution, ex_id)
     if ex is None:
-        raise HTTPException(404, "워크플로 실행을 찾을 수 없습니다.")
+        raise HTTPException(404, NOT_FOUND)
+    access.require_on(db, request, perm, ex.project_id, ex.created_by, not_found=NOT_FOUND, target=("workflow", ex.id))
     return ex
 
 
 @router.get("/workflows", response_model=list[DefinitionOut])
+@access.policy("login")
 def list_definitions() -> list[DefinitionOut]:
     return [DefinitionOut(name=d.name, label=d.label, description=d.description, target=d.target,
                           steps=[StepDef(name=s.name, label=s.label, kind=s.kind, guide=s.guide, skippable=s.skippable) for s in d.steps])
@@ -156,7 +163,12 @@ def list_definitions() -> list[DefinitionOut]:
 
 
 @router.post("/workflows/{name}/run", response_model=ExecutionDetail, status_code=status.HTTP_201_CREATED)
+@access.policy("workflow.run")
 def run(name: Annotated[str, Path(pattern=r"^[a-z_]{1,50}$")], body: RunIn, db: DB, request: Request) -> ExecutionDetail:
+    if body.meeting_id and (m := db.get(Meeting, body.meeting_id)) is not None:
+        access.require_on(db, request, "workflow.run", m.project_id, m.created_by, not_found="회의를 찾을 수 없습니다.", target=("meeting", m.id))
+    if body.project_id and db.get(Project, body.project_id) is not None:
+        access.require(db, request, "workflow.run", body.project_id)
     try:
         ex = engine.start(db, name, body.model_dump(exclude_none=True), actor(request))
     except WorkflowError as exc:
@@ -166,7 +178,8 @@ def run(name: Annotated[str, Path(pattern=r"^[a-z_]{1,50}$")], body: RunIn, db: 
 
 
 @router.get("/workflow-executions", response_model=list[ExecutionOut])
-def list_executions(db: DB, status_: Annotated[str | None, Query(alias="status", pattern=r"^(ACTIVE|RUNNING|WAITING|COMPLETED|FAILED|REJECTED|CANCELLED)$")] = None,
+@access.policy("login")
+def list_executions(db: DB, request: Request, status_: Annotated[str | None, Query(alias="status", pattern=r"^(ACTIVE|RUNNING|WAITING|COMPLETED|FAILED|REJECTED|CANCELLED)$")] = None,
                     project: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None) -> list[ExecutionOut]:
     stmt = select(WorkflowExecution).order_by(WorkflowExecution.created_at.desc()).limit(300)
     if status_ == "ACTIVE":
@@ -175,6 +188,7 @@ def list_executions(db: DB, status_: Annotated[str | None, Query(alias="status",
         stmt = stmt.where(WorkflowExecution.status == status_)
     if project:
         stmt = stmt.where(WorkflowExecution.project_id == project)
+    stmt = access.where(stmt, access.Visible(db, current_user(request)).owned_clause(WorkflowExecution.project_id, WorkflowExecution.created_by))
     return [_out(db, ex) for ex in db.scalars(stmt)]
 
 
@@ -186,11 +200,14 @@ class PendingOut(BaseModel):
 
 
 @router.get("/workflow-approvals", response_model=list[PendingOut])
-def pending(db: DB) -> list[PendingOut]:
-    """Every step that waits for a person: approvals and actions in other screens."""
+@access.policy("login")
+def pending(db: DB, request: Request) -> list[PendingOut]:
+    """Every step that waits for a person: approvals and actions in other screens (of the runs the user may see)."""
     out = []
-    rows = db.execute(select(WorkflowStepRun, WorkflowExecution).join(WorkflowExecution, WorkflowExecution.id == WorkflowStepRun.execution_id)
-                      .where(WorkflowExecution.status == "WAITING", WorkflowStepRun.status == "WAITING").order_by(WorkflowExecution.created_at)).all()
+    stmt = (select(WorkflowStepRun, WorkflowExecution).join(WorkflowExecution, WorkflowExecution.id == WorkflowStepRun.execution_id)
+            .where(WorkflowExecution.status == "WAITING", WorkflowStepRun.status == "WAITING"))
+    stmt = access.where(stmt, access.Visible(db, current_user(request)).owned_clause(WorkflowExecution.project_id, WorkflowExecution.created_by))
+    rows = db.execute(stmt.order_by(WorkflowExecution.created_at)).all()
     for run_, ex in rows:
         step = next(s for s in _steps(db, ex) if s.name == run_.step)
         if step.kind in ("APPROVAL", "USER"):
@@ -200,12 +217,13 @@ def pending(db: DB) -> list[PendingOut]:
 
 
 @router.get("/workflow-executions/{ex_id}", response_model=ExecutionDetail)
-def detail(ex_id: Id, db: DB) -> ExecutionDetail:
-    return _out(db, _load(db, ex_id), ExecutionDetail)
+@access.policy("project.view")
+def detail(ex_id: Id, db: DB, request: Request) -> ExecutionDetail:
+    return _out(db, _load(db, ex_id, request), ExecutionDetail)
 
 
 def _act(db: DB, request: Request, ex_id: str, action: str, fn) -> ExecutionDetail:
-    ex = _load(db, ex_id)
+    ex = _load(db, ex_id, request, "workflow.run")
     try:
         fn(ex)
     except WorkflowError as exc:
@@ -219,34 +237,40 @@ def _act(db: DB, request: Request, ex_id: str, action: str, fn) -> ExecutionDeta
 
 
 @router.post("/workflow-executions/{ex_id}/steps/{step}/approve", response_model=ExecutionDetail)
+@access.policy("workflow.run")
 def approve(ex_id: Id, step: StepName, body: DecisionIn, db: DB, request: Request) -> ExecutionDetail:
     return _act(db, request, ex_id, "APPROVE", lambda ex: engine.approve(db, ex, step, actor(request), body.note))
 
 
 @router.post("/workflow-executions/{ex_id}/steps/{step}/reject", response_model=ExecutionDetail)
+@access.policy("workflow.run")
 def reject(ex_id: Id, step: StepName, body: DecisionIn, db: DB, request: Request) -> ExecutionDetail:
     return _act(db, request, ex_id, "REJECT", lambda ex: engine.reject(db, ex, step, actor(request), body.note))
 
 
 @router.post("/workflow-executions/{ex_id}/steps/{step}/skip", response_model=ExecutionDetail)
+@access.policy("workflow.run")
 def skip(ex_id: Id, step: StepName, body: DecisionIn, db: DB, request: Request) -> ExecutionDetail:
     return _act(db, request, ex_id, "WORKFLOW_SKIP", lambda ex: engine.skip(db, ex, step, actor(request), body.note))
 
 
 @router.post("/workflow-executions/{ex_id}/retry", response_model=ExecutionDetail)
+@access.policy("workflow.run")
 def retry(ex_id: Id, db: DB, request: Request) -> ExecutionDetail:
     return _act(db, request, ex_id, "WORKFLOW_RETRY", lambda ex: engine.retry(db, ex))
 
 
 @router.post("/workflow-executions/{ex_id}/refresh", response_model=ExecutionDetail)
-def refresh(ex_id: Id, db: DB) -> ExecutionDetail:
+@access.policy("project.view")
+def refresh(ex_id: Id, db: DB, request: Request) -> ExecutionDetail:
     """Re-checks a waiting step now (the worker also does this between jobs)."""
-    ex = _load(db, ex_id)
+    ex = _load(db, ex_id, request)
     engine.advance(db, ex.id)
     db.refresh(ex)
     return _out(db, ex, ExecutionDetail)
 
 
 @router.post("/workflow-executions/{ex_id}/cancel", response_model=ExecutionDetail)
+@access.policy("workflow.run")
 def cancel(ex_id: Id, db: DB, request: Request) -> ExecutionDetail:
     return _act(db, request, ex_id, "WORKFLOW_CANCEL", lambda ex: engine.cancel(db, ex))

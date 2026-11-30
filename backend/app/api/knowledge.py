@@ -10,7 +10,8 @@ from sqlalchemy import select
 from app.agents.project_memory_agent import SOURCE_LABEL
 from app.api.deps import DB
 from app.config import get_settings
-from app.core.security import actor, audit_request
+from app.core import access
+from app.core.security import actor, audit_request, current_user
 from app.models import KnowledgeChunk, KnowledgeDocument, Meeting, Project
 from app.schemas.knowledge import (
     DocumentSearchHit,
@@ -49,11 +50,15 @@ def _out(db: DB, docs: list[KnowledgeDocument], model=KnowledgeDocumentOut) -> l
     return out
 
 
-def _load(db: DB, doc_id: str) -> KnowledgeDocument:
+def _load(db: DB, doc_id: str, request: Request, perm: str = "project.view") -> KnowledgeDocument:
+    """SI-K: a document of a project → the permission there (deleting: also its uploader); without a project → its uploader and ADMIN."""
     try:
-        return kindex.get(db, doc_id)
+        doc = kindex.get(db, doc_id)
     except KnowledgeError as exc:
         raise _err(exc) from exc
+    access.require_on(db, request, perm, doc.project_id, doc.uploaded_by, owner_too=perm == "doc.delete", not_found="문서를 찾을 수 없습니다.",
+                      target=("knowledge_document", doc.id))
+    return doc
 
 
 def _in_deliverable(db, doc_id: str) -> bool:
@@ -71,6 +76,7 @@ def _in_test_evidence(db, doc_id: str) -> bool:
 
 
 @router.post("/projects/{project_id}/documents", response_model=KnowledgeDocumentOut, status_code=status.HTTP_201_CREATED)
+@access.policy("doc.upload")
 def upload_document(
     project_id: Id, db: DB, request: Request, file: UploadFile = File(...),
     title: Annotated[str | None, Form(max_length=255)] = None,
@@ -93,6 +99,7 @@ def upload_document(
 
 
 @router.get("/projects/{project_id}/documents", response_model=list[KnowledgeDocumentOut])
+@access.policy("project.view")
 def project_documents(project_id: Id, db: DB) -> list[KnowledgeDocumentOut]:
     if db.get(Project, project_id) is None:
         raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
@@ -101,8 +108,10 @@ def project_documents(project_id: Id, db: DB) -> list[KnowledgeDocumentOut]:
 
 
 @router.get("/knowledge-documents", response_model=list[KnowledgeDocumentOut])
+@access.policy("login")
 def all_documents(
     db: DB,
+    request: Request,
     project: Annotated[str | None, Query(pattern=r"^([0-9a-f]{32}|none)$")] = None,
     status_: Annotated[str | None, Query(alias="status", pattern=r"^(PENDING|EXTRACTED|NO_TEXT|FAILED)$")] = None,
     file_type: Annotated[str | None, Query(pattern=r"^(pdf|docx|xlsx|pptx|txt|md)$")] = None,
@@ -120,12 +129,14 @@ def all_documents(
     if q and q.strip():
         like = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         stmt = stmt.where(KnowledgeDocument.title.ilike(like, escape="\\") | KnowledgeDocument.original_filename.ilike(like, escape="\\"))
+    stmt = access.where(stmt, access.Visible(db, current_user(request)).owned_clause(KnowledgeDocument.project_id, KnowledgeDocument.uploaded_by))
     return _out(db, list(db.scalars(stmt.limit(500))))
 
 
 @router.get("/knowledge-documents/{doc_id}", response_model=KnowledgeDocumentDetail)
-def document_detail(doc_id: Id, db: DB) -> KnowledgeDocumentDetail:
-    doc = _load(db, doc_id)
+@access.policy("project.view")
+def document_detail(doc_id: Id, db: DB, request: Request) -> KnowledgeDocumentDetail:
+    doc = _load(db, doc_id, request)
     out = _out(db, [doc], KnowledgeDocumentDetail)[0]
     chunks = db.scalars(select(KnowledgeChunk).where(KnowledgeChunk.document_id == doc.id).order_by(KnowledgeChunk.position))
     out.chunks = [KnowledgeChunkOut(id=c.id, position=c.position, location=c.location or {}, location_label=ksearch.location_label(c.location), text=c.text)
@@ -134,12 +145,15 @@ def document_detail(doc_id: Id, db: DB) -> KnowledgeDocumentDetail:
 
 
 @router.patch("/knowledge-documents/{doc_id}", response_model=KnowledgeDocumentOut)
+@access.policy("doc.upload")
 def update_document(doc_id: Id, body: KnowledgeDocumentUpdate, db: DB, request: Request) -> KnowledgeDocumentOut:
-    doc = _load(db, doc_id)
+    doc = _load(db, doc_id, request, "doc.upload")
     if "project_id" in body.model_fields_set and body.project_id != doc.project_id and _in_deliverable(db, doc.id):
         raise HTTPException(409, "산출물 버전으로 쓰이는 문서는 다른 프로젝트로 옮길 수 없습니다.")
     if "project_id" in body.model_fields_set and body.project_id != doc.project_id and _in_test_evidence(db, doc.id):
         raise HTTPException(409, "테스트 결과의 증적으로 쓰이는 문서는 다른 프로젝트로 옮길 수 없습니다.")
+    if "project_id" in body.model_fields_set and body.project_id and body.project_id != doc.project_id and db.get(Project, body.project_id) is not None:
+        access.require(db, request, "doc.upload", body.project_id)  # SI-K: moving it in = uploading it there
     before = {"title": doc.title, "project_id": doc.project_id, "meeting_id": doc.meeting_id}
     try:
         kindex.update_document(db, doc, title=body.title, project_id=body.project_id, meeting_id=body.meeting_id, fields=body.model_fields_set)
@@ -154,8 +168,9 @@ def update_document(doc_id: Id, body: KnowledgeDocumentUpdate, db: DB, request: 
 
 
 @router.post("/knowledge-documents/{doc_id}/reindex", response_model=KnowledgeDocumentOut)
+@access.policy("doc.upload")
 def reindex_document(doc_id: Id, db: DB, request: Request) -> KnowledgeDocumentOut:
-    doc = _load(db, doc_id)
+    doc = _load(db, doc_id, request, "doc.upload")
     try:
         kindex.reindex(db, doc, actor(request))
     except KnowledgeError as exc:
@@ -164,8 +179,9 @@ def reindex_document(doc_id: Id, db: DB, request: Request) -> KnowledgeDocumentO
 
 
 @router.get("/knowledge-documents/{doc_id}/download")
-def download_document(doc_id: Id, db: DB) -> FileResponse:
-    doc = _load(db, doc_id)
+@access.policy("project.view")
+def download_document(doc_id: Id, db: DB, request: Request) -> FileResponse:
+    doc = _load(db, doc_id, request)
     path = storage.resolve(doc.stored_path)
     if not path.exists():
         raise HTTPException(410, "원본 파일이 없습니다.")
@@ -175,8 +191,9 @@ def download_document(doc_id: Id, db: DB) -> FileResponse:
 
 
 @router.delete("/knowledge-documents/{doc_id}", status_code=status.HTTP_204_NO_CONTENT)
+@access.policy("doc.delete")
 def delete_document(doc_id: Id, db: DB, request: Request) -> Response:
-    doc = _load(db, doc_id)
+    doc = _load(db, doc_id, request, "doc.delete")
     if _in_deliverable(db, doc.id):
         raise HTTPException(409, "산출물 버전으로 쓰이는 문서는 지울 수 없습니다. 산출물 화면에서 확인하세요.")
     if _in_test_evidence(db, doc.id):
@@ -189,10 +206,12 @@ def delete_document(doc_id: Id, db: DB, request: Request) -> Response:
 
 
 @router.post("/search", response_model=SearchOut)
-def search(body: SearchIn, db: DB) -> SearchOut:
+@access.policy("project.view")
+def search(body: SearchIn, db: DB, request: Request) -> SearchOut:
     """Search one project's meetings and documents. Results never include another project's records."""
     if db.get(Project, body.project_id) is None:
         raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
+    access.require(db, request, "project.view", body.project_id)  # SI-K
     if body.date_from and body.date_to and body.date_from > body.date_to:
         raise HTTPException(422, "시작일이 종료일보다 늦습니다.")
     r = ksearch.search(db, body.project_id, body.query, kinds=set(body.kinds), date_from=body.date_from, date_to=body.date_to,
@@ -256,7 +275,8 @@ def _installed(model: str) -> bool | None:
 
 
 @router.get("/knowledge/semantic", response_model=SemanticStatus)
-def semantic_status(db: DB, project_id: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None) -> SemanticStatus:
+@access.policy("login")
+def semantic_status(db: DB, request: Request, project_id: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None) -> SemanticStatus:
     from app.services import background_jobs  # noqa: PLC0415
 
     model = _sem.model_name()
@@ -264,6 +284,7 @@ def semantic_status(db: DB, project_id: Annotated[str | None, Query(pattern=r"^[
     if project_id:
         if db.get(Project, project_id) is None:
             raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
+        access.require(db, request, "project.view", project_id)  # SI-K
         out.covered, out.total = _sem.coverage(db, project_id)
         out.pending = db.scalar(select(background_jobs.BackgroundJob.id).where(
             background_jobs.BackgroundJob.dedupe_key == f"{_sem.JOB_KIND}:{project_id}", background_jobs.BackgroundJob.status.in_(background_jobs.ACTIVE))) is not None
@@ -271,19 +292,21 @@ def semantic_status(db: DB, project_id: Annotated[str | None, Query(pattern=r"^[
 
 
 @router.put("/knowledge/semantic", response_model=SemanticStatus)
+@access.policy("admin")
 def semantic_switch(body: SemanticSwitch, db: DB, request: Request) -> SemanticStatus:
     """Turns the meaning-based part of the search on / off (word search always runs)."""
     _settings.set_value(db, _sem.SETTING, "on" if body.enabled else "off")
     audit_request(db, request, "SETTINGS_UPDATE", target_type="setting", target_id=_sem.SETTING, detail={"enabled": body.enabled})
-    return semantic_status(db)
+    return semantic_status(db, request)
 
 
 @router.post("/projects/{project_id}/semantic-index", response_model=SemanticStatus)
-def semantic_index(project_id: Id, db: DB) -> SemanticStatus:
+@access.policy("intel.manage")
+def semantic_index(project_id: Id, db: DB, request: Request) -> SemanticStatus:
     """Queues vectors for this project's paragraphs and meeting records that do not have one yet (worker)."""
     if db.get(Project, project_id) is None:
         raise HTTPException(404, "프로젝트를 찾을 수 없습니다.")
     if not _sem.enabled(db):
         raise HTTPException(409, "의미 기반 검색이 꺼져 있습니다.")
     _sem.enqueue(db, project_id)
-    return semantic_status(db, project_id)
+    return semantic_status(db, request, project_id)

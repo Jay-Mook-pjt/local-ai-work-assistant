@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import or_, select
 
 from app.api.deps import DB
+from app.core import access
 from app.core.security import audit_request
 from app.intelligence import ASPECT_LABEL, FINDING_LABEL, FINDING_TYPES, ORIGIN_LABEL, rules
 from app.models import ContinuityFinding, Meeting, Project
@@ -73,6 +74,7 @@ def _escape(q: str) -> str:
 
 
 @router.get("/projects/{project_id}/findings", response_model=FindingList)
+@access.policy("project.view")
 def project_findings(
     project_id: Id,
     db: DB,
@@ -113,15 +115,19 @@ def project_findings(
 
 
 @router.get("/meetings/{meeting_id}/findings", response_model=list[FindingOut])
-def meeting_findings(meeting_id: Id, db: DB) -> list[FindingOut]:
-    if db.get(Meeting, meeting_id) is None:
+@access.policy("project.view")
+def meeting_findings(meeting_id: Id, db: DB, request: Request) -> list[FindingOut]:
+    m = db.get(Meeting, meeting_id)
+    if m is None:
         raise HTTPException(404, "회의를 찾을 수 없습니다.")
+    access.require_on(db, request, "project.view", m.project_id, m.created_by, not_found="회의를 찾을 수 없습니다.", target=("meeting", m.id))  # SI-K
     rows = list(db.scalars(select(ContinuityFinding).where(ContinuityFinding.meeting_id == meeting_id, ContinuityFinding.active.is_(True))
                            .order_by(ContinuityFinding.finding_type, ContinuityFinding.created_at)))
     return _out(rows, db)
 
 
 @router.post("/projects/{project_id}/findings/rescan", response_model=dict[str, int])
+@access.policy("intel.manage")
 def rescan(project_id: Id, db: DB, request: Request) -> dict[str, int]:
     """Re-runs the rule checks on every meeting of the project (adds / deactivates RULE rows only)."""
     if db.get(Project, project_id) is None:

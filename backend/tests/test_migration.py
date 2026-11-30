@@ -1,8 +1,10 @@
 from sqlalchemy import inspect, text
 
 from app.db.session import _add_missing_columns, engine
+from tests.conftest import sqlite_only
 
 
+@sqlite_only
 def test_missing_nullable_columns_are_added_without_data_loss():
     with engine.begin() as conn:
         conn.execute(text('DROP TABLE "transcripts"'))

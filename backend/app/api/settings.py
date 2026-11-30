@@ -1,6 +1,7 @@
 from fastapi import APIRouter, HTTPException, Request
 
 from app.api.deps import DB
+from app.core import access
 from app.core.security import audit_request
 from app.config import get_settings
 from app.schemas.meeting import SettingsOut, SettingsUpdate
@@ -28,11 +29,13 @@ def _out(db: DB) -> SettingsOut:
 
 
 @router.get("/settings", response_model=SettingsOut)
+@access.policy("login")
 def get_app_settings(db: DB) -> SettingsOut:
     return _out(db)
 
 
 @router.put("/settings", response_model=SettingsOut)
+@access.policy("admin")
 def update_app_settings(body: SettingsUpdate, db: DB, request: Request) -> SettingsOut:
     """Sets the default LLM for new analyses. Only models installed in Ollama are accepted."""
     try:

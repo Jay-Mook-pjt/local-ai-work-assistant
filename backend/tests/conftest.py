@@ -9,7 +9,9 @@ from pathlib import Path
 import pytest
 
 _TMP = Path(tempfile.mkdtemp(prefix="lawa-test-"))
-os.environ["DATABASE_URL"] = f"sqlite:///{_TMP / 'test.db'}"
+# SI-L: TEST_DATABASE_URL=postgresql+psycopg://… runs the same tests on an (empty, throw-away) PostgreSQL database.
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{_TMP / 'test.db'}"
+os.environ["BACKUP_DIR"] = str(_TMP / "backups")
 os.environ["STORAGE_DIR"] = str(_TMP / "storage")
 os.environ["LOG_DIR"] = str(_TMP / "logs")
 os.environ["DIARIZATION_ENABLED"] = "false"  # tests inject a fake diarizer where needed
@@ -23,6 +25,12 @@ from app.config import get_settings  # noqa: E402
 from app.db.session import Base, SessionLocal, engine, init_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.media import find_binary  # noqa: E402
+
+
+# SI-L: tests of SQLite-only behaviour (FTS5 virtual table, PRAGMA, SQLite DDL on the app engine) skip on PostgreSQL;
+# tests/test_si_l_postgres.py covers the PostgreSQL side.
+sqlite_only = pytest.mark.skipif(engine.dialect.name != "sqlite", reason="SQLite에서만 의미가 있는 검사")
+postgres_only = pytest.mark.skipif(engine.dialect.name != "postgresql", reason="PostgreSQL로 실행할 때만 (TEST_DATABASE_URL)")
 
 
 def pytest_sessionfinish(session, exitstatus):  # noqa: ARG001

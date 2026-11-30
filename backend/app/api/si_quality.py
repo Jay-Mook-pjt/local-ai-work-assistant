@@ -87,11 +87,13 @@ def _case_single(db, c) -> dict:
 
 
 @router.get("/api/projects/{project_id}/test-cases")
+@access.policy("project.view")
 def project_cases(project_id: Hex, db: DB, q: Annotated[str | None, Query(max_length=200)] = None) -> list[dict]:
     return quality.list_cases(db, project_id, q=q)
 
 
 @router.post("/api/projects/{project_id}/test-cases", status_code=201)
+@access.policy("test.manage")
 def post_case(project_id: Hex, body: CaseIn, db: DB, request: Request) -> dict:
     access.require(db, request, "test.manage", project_id)
     v = _values(body)
@@ -106,6 +108,7 @@ def post_case(project_id: Hex, body: CaseIn, db: DB, request: Request) -> dict:
 
 
 @router.get("/api/test-cases/{cid}")
+@access.policy("project.view")
 def get_case(cid: Hex, db: DB, request: Request) -> dict:
     c = _case(db, request, cid)
     u = current_user(request)
@@ -119,6 +122,7 @@ def get_case(cid: Hex, db: DB, request: Request) -> dict:
 
 
 @router.patch("/api/test-cases/{cid}")
+@access.policy("test.manage")
 def patch_case(cid: Hex, body: CasePatch, db: DB, request: Request) -> dict:
     c = _case(db, request, cid, "test.manage")
     v = _values(body, keep_none=CASE_NULLABLE)
@@ -131,6 +135,7 @@ def patch_case(cid: Hex, body: CasePatch, db: DB, request: Request) -> dict:
 
 
 @router.delete("/api/test-cases/{cid}", status_code=204)
+@access.policy("test.manage")
 def delete_case(cid: Hex, db: DB, request: Request) -> None:
     c = _case(db, request, cid, "test.manage")
     try:
@@ -196,11 +201,13 @@ def _run_detail(db, request: Request, run: TestRun) -> dict:
 
 
 @router.get("/api/projects/{project_id}/test-runs")
+@access.policy("project.view")
 def project_runs(project_id: Hex, db: DB) -> list[dict]:
     return quality.list_runs(db, project_id)
 
 
 @router.post("/api/projects/{project_id}/test-runs", status_code=201)
+@access.policy("test.manage")
 def post_run(project_id: Hex, body: RunIn, db: DB, request: Request) -> dict:
     access.require(db, request, "test.manage", project_id)
     v = _values(body)
@@ -214,11 +221,13 @@ def post_run(project_id: Hex, body: RunIn, db: DB, request: Request) -> dict:
 
 
 @router.get("/api/test-runs/{rid}")
+@access.policy("project.view")
 def get_run(rid: Hex, db: DB, request: Request) -> dict:
     return _run_detail(db, request, _run(db, request, rid))
 
 
 @router.patch("/api/test-runs/{rid}")
+@access.policy("test.manage")
 def patch_run(rid: Hex, body: RunFields, db: DB, request: Request) -> dict:
     run = _run(db, request, rid, "test.manage")
     v = _values(body, keep_none=RUN_NULLABLE)
@@ -231,6 +240,7 @@ def patch_run(rid: Hex, body: RunFields, db: DB, request: Request) -> dict:
 
 
 @router.post("/api/test-runs/{rid}/cases")
+@access.policy("test.manage")
 def add_run_cases(rid: Hex, body: CasesIn, db: DB, request: Request) -> dict:
     run = _run(db, request, rid, "test.manage")
     try:
@@ -242,6 +252,7 @@ def add_run_cases(rid: Hex, body: CasesIn, db: DB, request: Request) -> dict:
 
 
 @router.delete("/api/test-runs/{rid}/cases/{cid}")
+@access.policy("test.manage")
 def remove_run_case(rid: Hex, cid: Hex, db: DB, request: Request) -> dict:
     run = _run(db, request, rid, "test.manage")
     try:
@@ -253,6 +264,7 @@ def remove_run_case(rid: Hex, cid: Hex, db: DB, request: Request) -> dict:
 
 
 @router.post("/api/test-runs/{rid}/transition")
+@access.policy("test.manage")
 def run_transition(rid: Hex, body: RunTransitionIn, db: DB, request: Request) -> dict:
     run = _run(db, request, rid, "test.manage")
     old = run.status
@@ -265,6 +277,7 @@ def run_transition(rid: Hex, body: RunTransitionIn, db: DB, request: Request) ->
 
 
 @router.delete("/api/test-runs/{rid}", status_code=204)
+@access.policy("test.manage")
 def delete_run(rid: Hex, db: DB, request: Request) -> None:
     run = _run(db, request, rid, "test.manage")
     try:
@@ -275,6 +288,7 @@ def delete_run(rid: Hex, db: DB, request: Request) -> None:
 
 
 @router.post("/api/test-runs/{rid}/results", status_code=201)
+@access.policy("test.record")
 def post_result(rid: Hex, body: ResultIn, db: DB, request: Request) -> dict:
     run = _run(db, request, rid, "test.record")
     try:
@@ -328,12 +342,14 @@ def _may_edit_defect(db, request: Request, d) -> bool:
 
 
 @router.get("/api/projects/{project_id}/defects")
+@access.policy("project.view")
 def project_defects(project_id: Hex, db: DB, status: DefectStatus | None = None, severity: Severity | None = None, open_only: bool = False,
                     q: Annotated[str | None, Query(max_length=200)] = None) -> list[dict]:
     return quality.list_defects(db, [project_id], status=status, severity=severity, open_only=open_only, q=q)
 
 
 @router.get("/api/defects")
+@access.policy("login")
 def all_defects(db: DB, request: Request, status: DefectStatus | None = None, severity: Severity | None = None, open_only: bool = False,
                 q: Annotated[str | None, Query(max_length=200)] = None) -> list[dict]:
     vis = access.visible_project_ids(db, current_user(request))
@@ -341,6 +357,7 @@ def all_defects(db: DB, request: Request, status: DefectStatus | None = None, se
 
 
 @router.post("/api/projects/{project_id}/defects", status_code=201)
+@access.policy("test.record")
 def post_defect(project_id: Hex, body: DefectIn, db: DB, request: Request) -> dict:
     access.require(db, request, "test.record", project_id)
     v = _values(body)
@@ -355,6 +372,7 @@ def post_defect(project_id: Hex, body: DefectIn, db: DB, request: Request) -> di
 
 
 @router.get("/api/defects/{did}")
+@access.policy("project.view")
 def get_defect(did: Hex, db: DB, request: Request) -> dict:
     d = _defect(db, request, did)
     u = current_user(request)
@@ -372,6 +390,7 @@ def get_defect(did: Hex, db: DB, request: Request) -> dict:
 
 
 @router.patch("/api/defects/{did}")
+@access.policy("defect.manage")
 def patch_defect(did: Hex, body: DefectFields, db: DB, request: Request) -> dict:
     d = _defect(db, request, did)
     if not _may_edit_defect(db, request, d):
@@ -386,6 +405,7 @@ def patch_defect(did: Hex, body: DefectFields, db: DB, request: Request) -> dict
 
 
 @router.post("/api/defects/{did}/transition")
+@access.policy("defect.manage")
 def defect_transition(did: Hex, body: DefectTransitionIn, db: DB, request: Request) -> dict:
     d = _defect(db, request, did)
     u = current_user(request)
@@ -402,6 +422,7 @@ def defect_transition(did: Hex, body: DefectTransitionIn, db: DB, request: Reque
 
 
 @router.delete("/api/defects/{did}", status_code=204)
+@access.policy("defect.manage")
 def delete_defect(did: Hex, db: DB, request: Request) -> None:
     d = _defect(db, request, did, "defect.manage")
     try:
@@ -415,11 +436,13 @@ def delete_defect(did: Hex, db: DB, request: Request) -> None:
 
 
 @router.get("/api/projects/{project_id}/quality")
+@access.policy("project.view")
 def project_quality(project_id: Hex, db: DB) -> dict:
     return quality.summary(db, project_id)
 
 
 @router.get("/api/quality")
+@access.policy("login")
 def all_quality(db: DB, request: Request) -> list[dict]:
     """One row per visible project that is not closed: coverage, pass rate, open defects."""
     from app.models import Project  # noqa: PLC0415

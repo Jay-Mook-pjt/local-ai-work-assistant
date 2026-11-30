@@ -59,6 +59,21 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "test.record": _ALL,  # record a result, register a defect
     "defect.manage": _TEST,  # triage, verify, close, reopen defects (the assignee works on their own)
     "report.template": _PM_PL,  # the project's own report templates (common templates: ADMIN)
+    # SI-K: the features from before SI-B (meetings, tasks, documents, reports, mail, AI views)
+    "meeting.create": _ALL,  # register a meeting in the project, or move one into it
+    "meeting.edit": _ALL,  # audio, analysis, minutes, speakers, meeting tasks, DOCX
+    "meeting.delete": _PM_PL,  # also the meeting's registrant
+    "memory.decide": _PM_PL,  # accept / revoke what a meeting adds to the project records
+    "task.edit": _PM_PL,  # also the task's own assignee
+    "doc.upload": _ALL,  # work documents: upload, rename, re-index
+    "doc.delete": _PM_PL,  # also the uploader
+    "report.create": _PM_PL,  # create, edit, regenerate, restore a version
+    "report.finalize": _PM,  # finalize, reopen, delete
+    "mail.send": _ALL,  # minutes / report / project-status mail (preview, then the user sends; user decision 2026-11-30)
+    "contact.manage": _PM_PL,  # the project's contacts
+    "intel.manage": _PM_PL,  # rescans, rebuilds, risk-signal status, decision certainty, AI summaries, semantic index
+    "briefing.create": _ALL,  # meeting briefings (delete: PM·PL or the briefing's creator)
+    "workflow.run": _PM_PL,  # start a workflow and decide its steps
 }
 PERMISSION_LABEL = {
     "project.view": "프로젝트 조회",
@@ -86,6 +101,20 @@ PERMISSION_LABEL = {
     "test.record": "테스트 결과·결함 등록",
     "defect.manage": "결함 분류·확인·종료",
     "report.template": "프로젝트 보고서 템플릿 관리",
+    "meeting.create": "회의 등록",
+    "meeting.edit": "회의록·음성·회의 업무 편집",
+    "meeting.delete": "회의 삭제",
+    "memory.decide": "회의 기록을 프로젝트 기록으로 확정",
+    "task.edit": "업무 수정",
+    "doc.upload": "업무 문서 올리기·수정",
+    "doc.delete": "업무 문서 삭제",
+    "report.create": "보고서 작성·수정",
+    "report.finalize": "보고서 확정·삭제",
+    "mail.send": "메일 작성·발송",
+    "contact.manage": "연락처 관리",
+    "intel.manage": "프로젝트 분석 다시 실행·상태 지정",
+    "briefing.create": "회의 브리핑 만들기",
+    "workflow.run": "워크플로 실행·단계 승인",
 }
 
 
@@ -123,7 +152,11 @@ def can(db: Session, user: User | None, perm: str, project_id: str) -> bool:
     if is_admin(user):
         return True
     role = project_role(db, user, project_id)
-    return role is not None and role in PERMISSIONS[perm]
+    if role is None or role not in PERMISSIONS[perm]:
+        return False
+    if perm == "req.approve" and role == "PL" and not approval_policy(db)["pl_can_approve_requirements"]:
+        return False  # SI-K: the approval policy can leave requirement approval to the PM
+    return True
 
 
 def permissions(db: Session, user: User | None, project_id: str) -> list[str]:
@@ -171,20 +204,174 @@ def require(db: Session, request: Request, perm: str, project_id: str) -> None:
         raise _deny(db, request, exc, perm, project_id) from exc
 
 
-def project_path_guard(request: Request, db: Session = Depends(get_db)) -> None:  # noqa: B008
-    """App-level dependency: `project.view` on every route with a {project_id} in its path.
-    An unknown id is left to the route (its own 404/422)."""
-    pid: Any = request.path_params.get("project_id")
-    if not isinstance(pid, str) or request.scope.get("type") != "http":
-        return
-    from app.core.security import current_user  # noqa: PLC0415
+# ---- SI-K: approval policy ------------------------------------------------------------------------
+
+POLICY_KEY = "approval_policy"
+POLICY_DEFAULT = {"pl_can_approve_requirements": True, "no_self_approval": False}
+POLICY_LABEL = {"pl_can_approve_requirements": "PL도 요구사항을 승인할 수 있음",
+                "no_self_approval": "요청한 사람은 자기 요청을 승인할 수 없음"}
+
+
+def approval_policy(db: Session) -> dict[str, bool]:
+    """Admin-set rules on top of the permission table (app_settings, JSON). Unknown / broken values fall back to the default."""
+    import json  # noqa: PLC0415
+
+    from app.models import AppSetting  # noqa: PLC0415
+
+    row = db.get(AppSetting, POLICY_KEY)
+    out = dict(POLICY_DEFAULT)
+    if row is not None:
+        try:
+            saved = json.loads(row.value)
+        except ValueError:
+            saved = {}
+        if isinstance(saved, dict):
+            out |= {k: v for k, v in saved.items() if k in POLICY_DEFAULT and isinstance(v, bool)}
+    return out
+
+
+# ---- SI-K: every route declares who may call it ------------------------------------------------------
+
+PUBLIC, LOGIN, ADMIN = "public", "login", "admin"
+
+
+def policy(rule: str):
+    """Route declaration, placed right above the `def`:
+    * "public"  no login (health, login …)
+    * "login"   any logged-in user; the route itself shows only what the user may see (own data, filtered lists)
+    * "admin"   system ADMIN only (enforced by the app-level guard)
+    * a permission from PERMISSIONS: needed in the project the route acts on. When the path has {project_id}
+      the guard enforces it; otherwise the route finds the object's project and checks it (require_on).
+    A route without a declaration is refused (fail closed); tests/test_si_k_routes.py checks every route."""
+    if rule not in (PUBLIC, LOGIN, ADMIN) and rule not in PERMISSIONS:
+        raise KeyError(f"unknown route policy: {rule}")
+
+    def mark(fn):
+        fn.__access__ = rule
+        return fn
+
+    return mark
+
+
+def route_policy(endpoint: Any) -> str | None:
+    return getattr(endpoint, "__access__", None)
+
+
+# ---- SI-K: objects outside a project path (meetings, tasks, documents, reports …) -------------------
+
+
+def owns(user: User | None, owner: str | None) -> bool:
+    return user is not None and bool(owner) and owner == user.username
+
+
+def can_on(db: Session, user: User | None, perm: str, project_id: str | None, owner: str | None = None, *, owner_too: bool = False) -> bool:
+    """An object in a project: the permission there (owner_too: or its owner, who must still see the project).
+    An object without a project: its owner (registrant) and ADMIN only."""
+    if is_admin(user):
+        return True
+    if not project_id:
+        return owns(user, owner)
+    if can(db, user, perm, project_id):
+        return True
+    return owner_too and owns(user, owner) and can(db, user, "project.view", project_id)
+
+
+def require_on(db: Session, request: Request, perm: str, project_id: str | None, owner: str | None = None, *, owner_too: bool = False,
+               not_found: str = "대상을 찾을 수 없습니다.", target: tuple[str, str] | None = None) -> None:
+    """404 (with the object's own 'not found' text) when the user may not see it, 403 when visible but not allowed."""
+    from app.core.security import audit_request, current_user  # noqa: PLC0415
 
     user = current_user(request)
-    if user is None:  # the auth middleware already answered 401 for non-public paths
+    if can_on(db, user, perm, project_id, owner, owner_too=owner_too):
         return
-    if is_admin(user) or db.get(Project, pid) is None:
+    visible = can_on(db, user, "project.view", project_id, owner)
+    status, msg = (403, f"이 작업 권한이 없습니다 ({PERMISSION_LABEL.get(perm, perm)}).") if visible else (404, not_found)
+    audit_request(db, request, "ACCESS_DENIED", target_type=target[0] if target else "project", target_id=target[1] if target else project_id,
+                  project_id=project_id, detail={"permission": perm, "path": request.url.path, "method": request.method, "status": status})
+    raise HTTPException(status, msg)
+
+
+class Visible:
+    """What one user may see, for list / dashboard / AI queries. `all` = ADMIN (no filter)."""
+
+    def __init__(self, db: Session, user: User | None):
+        self.user = user
+        self.username = user.username if user is not None else None
+        self.projects = visible_project_ids(db, user)  # None = every project
+        self.all = self.projects is None
+
+    def project_ok(self, project_id: str | None, owner: str | None = None) -> bool:
+        if self.all:
+            return True
+        return (project_id in self.projects) if project_id else (owner is not None and owner == self.username)
+
+    def projects_clause(self, col):
+        """Rows of visible projects only (rows without a project are not included)."""
+        return None if self.all else col.in_(sorted(self.projects))
+
+    def owned_clause(self, project_col, owner_col):
+        """Rows of visible projects, plus the user's own rows that have no project."""
+        from sqlalchemy import and_, or_  # noqa: PLC0415
+
+        if self.all:
+            return None
+        return or_(project_col.in_(sorted(self.projects)), and_(project_col.is_(None), owner_col.is_not(None), owner_col == self.username))
+
+    def meeting_clause(self, M=None):
+        from sqlalchemy import and_, or_  # noqa: PLC0415
+
+        from app.models import Meeting  # noqa: PLC0415
+
+        M = M or Meeting
+        if self.all:
+            return None
+        return or_(M.project_id.in_(sorted(self.projects)), and_(M.project_id.is_(None), M.created_by.is_not(None), M.created_by == self.username))
+
+    def own_meetings(self):
+        """Subquery: ids of the user's meetings that have no project."""
+        from app.models import Meeting  # noqa: PLC0415
+
+        return select(Meeting.id).where(Meeting.project_id.is_(None), Meeting.created_by.is_not(None), Meeting.created_by == self.username)
+
+    def task_clause(self, A=None):
+        """A task follows its meeting (as every task list does: tasks are listed with their meeting's project)."""
+        from app.models import ActionItem, Meeting  # noqa: PLC0415
+
+        A = A or ActionItem
+        if self.all:
+            return None
+        return A.meeting_id.in_(select(Meeting.id).where(self.meeting_clause()))
+
+
+def where(stmt, clause):
+    return stmt if clause is None else stmt.where(clause)
+
+
+def project_path_guard(request: Request, db: Session = Depends(get_db)) -> None:  # noqa: B008
+    """App-level dependency for EVERY route (SI-C, SI-K):
+    * the route must carry a policy() declaration — none = refused (fail closed);
+    * "admin" routes: system ADMIN only;
+    * a {project_id} in the path: the declared permission there (at least project.view; an unknown id is left to the route)."""
+    if request.scope.get("type") != "http":
         return
+    from app.core.security import audit_request, current_user  # noqa: PLC0415
+
+    rule = route_policy(request.scope.get("endpoint"))
+    user = current_user(request)
+    if rule is None:
+        raise HTTPException(403, "권한이 선언되지 않은 경로입니다.")
+    if rule == PUBLIC or user is None:  # user None: the auth middleware already answered 401 for non-public paths
+        return
+    if rule == ADMIN:
+        if not is_admin(user):
+            audit_request(db, request, "ACCESS_DENIED", target_type="admin", detail={"permission": ADMIN, "path": request.url.path, "method": request.method, "status": 403})
+            raise HTTPException(403, "관리자만 사용할 수 있는 기능입니다.")
+        return
+    pid: Any = request.path_params.get("project_id")
+    if not isinstance(pid, str) or is_admin(user) or db.get(Project, pid) is None:
+        return
+    perm = rule if rule in PERMISSIONS else "project.view"
     try:
-        check(db, user, "project.view", pid)
+        check(db, user, perm, pid)
     except AccessDenied as exc:
-        raise _deny(db, request, exc, "project.view", pid) from exc
+        raise _deny(db, request, exc, perm, pid) from exc

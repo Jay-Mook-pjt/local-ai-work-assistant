@@ -67,6 +67,12 @@ def create(db: Session, kind: str, *, title: str, proposed: dict, project_id: st
     return req
 
 
+def _no_self_approval(db: Session) -> bool:
+    from app.core import access  # noqa: PLC0415
+
+    return access.approval_policy(db)["no_self_approval"]
+
+
 def list_requests(db: Session, *, status: str | None = None, project_id: str | None = None, kind: str | None = None, limit: int = 200) -> list[ApprovalRequest]:
     stmt = select(ApprovalRequest).order_by(ApprovalRequest.created_at.desc()).limit(limit)
     for col, val in ((ApprovalRequest.status, status), (ApprovalRequest.project_id, project_id), (ApprovalRequest.kind, kind)):
@@ -84,6 +90,8 @@ def decide(db: Session, request_id: str, *, approve: bool, user: str, note: str 
     h = HANDLERS.get(req.kind)
     if h is None:
         raise ApprovalError(f"처리기가 없는 승인 종류입니다: {req.kind}", 409)
+    if approve and req.requested_by == user and _no_self_approval(db):  # SI-K approval policy
+        raise ApprovalError("승인 정책에 따라 요청한 사람은 자기 요청을 승인할 수 없습니다. 다른 승인자에게 요청하세요.", 403)
     if approve:
         if h.fingerprint and req.target_fingerprint and _fp(h.fingerprint(db, req)) != req.target_fingerprint:
             req.status, req.decided_at, req.decided_by = "STALE", utcnow(), user

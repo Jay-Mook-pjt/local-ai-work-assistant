@@ -77,6 +77,8 @@ pluggy==1.7.0
 primepy==1.3
 propcache==0.5.4
 protobuf==7.36.2
+psycopg==3.2.13
+psycopg-binary==3.2.13
 pyannote-audio==4.1.1
 pyannote-core==6.1.0
 pyannote-database==6.3.0

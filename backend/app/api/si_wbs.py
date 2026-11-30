@@ -90,6 +90,7 @@ def _item(db, request: Request, item_id: str, perm: str) -> WbsItem:
 
 
 @router.get("/api/projects/{project_id}/wbs")
+@access.policy("project.view")
 def get_wbs(project_id: Hex, db: DB) -> dict:
     try:
         return wbs.view(db, project_id)
@@ -98,6 +99,7 @@ def get_wbs(project_id: Hex, db: DB) -> dict:
 
 
 @router.post("/api/projects/{project_id}/wbs", status_code=201)
+@access.policy("wbs.edit")
 def post_item(project_id: Hex, body: ItemIn, db: DB, request: Request) -> dict:
     access.require(db, request, "wbs.edit", project_id)
     try:
@@ -109,6 +111,7 @@ def post_item(project_id: Hex, body: ItemIn, db: DB, request: Request) -> dict:
 
 
 @router.patch("/api/wbs/{item_id}")
+@access.policy("wbs.progress")
 def patch_item(item_id: Hex, body: ItemFields, db: DB, request: Request) -> dict:
     """PM·PL change anything; the assignee may change only progress, status and actual dates of their own item."""
     try:
@@ -131,6 +134,7 @@ def patch_item(item_id: Hex, body: ItemFields, db: DB, request: Request) -> dict
 
 
 @router.delete("/api/wbs/{item_id}", status_code=204)
+@access.policy("wbs.edit")
 def delete_item(item_id: Hex, db: DB, request: Request) -> None:
     it = _item(db, request, item_id, "wbs.edit")
     try:
@@ -141,6 +145,7 @@ def delete_item(item_id: Hex, db: DB, request: Request) -> None:
 
 
 @router.post("/api/wbs/{item_id}/move")
+@access.policy("wbs.edit")
 def move_item(item_id: Hex, body: MoveIn, db: DB, request: Request) -> dict:
     it = _item(db, request, item_id, "wbs.edit")
     try:
@@ -153,6 +158,7 @@ def move_item(item_id: Hex, body: MoveIn, db: DB, request: Request) -> dict:
 
 
 @router.get("/api/wbs/{item_id}/history")
+@access.policy("project.view")
 def item_history(item_id: Hex, db: DB, request: Request) -> list[dict]:
     it = _item(db, request, item_id, "project.view")
     rows = db.scalars(select(EntityHistory).where(EntityHistory.target_type == "WBS", EntityHistory.target_id == it.id).order_by(EntityHistory.at.desc()).limit(300))
@@ -164,6 +170,7 @@ def item_history(item_id: Hex, db: DB, request: Request) -> list[dict]:
 
 
 @router.post("/api/projects/{project_id}/wbs-dependencies", status_code=201)
+@access.policy("wbs.edit")
 def post_dependency(project_id: Hex, body: DepIn, db: DB, request: Request) -> dict:
     access.require(db, request, "wbs.edit", project_id)
     try:
@@ -177,6 +184,7 @@ def post_dependency(project_id: Hex, body: DepIn, db: DB, request: Request) -> d
 
 
 @router.delete("/api/wbs-dependencies/{dep_id}", status_code=204)
+@access.policy("wbs.edit")
 def delete_dependency(dep_id: Hex, db: DB, request: Request) -> None:
     from app.models import WbsDependency  # noqa: PLC0415
 
@@ -192,12 +200,14 @@ def delete_dependency(dep_id: Hex, db: DB, request: Request) -> None:
 
 
 @router.get("/api/wbs/{item_id}/tasks")
+@access.policy("project.view")
 def item_tasks(item_id: Hex, db: DB, request: Request) -> list[dict]:
     it = _item(db, request, item_id, "project.view")
     return wbs.linked_tasks(db, it)
 
 
 @router.post("/api/wbs/{item_id}/tasks/{task_id}", status_code=201)
+@access.policy("wbs.edit")
 def link_task(item_id: Hex, task_id: Hex, db: DB, request: Request) -> dict:
     it = _item(db, request, item_id, "wbs.edit")
     try:
@@ -209,6 +219,7 @@ def link_task(item_id: Hex, task_id: Hex, db: DB, request: Request) -> dict:
 
 
 @router.delete("/api/wbs/{item_id}/tasks/{task_id}", status_code=204)
+@access.policy("wbs.edit")
 def unlink_task(item_id: Hex, task_id: Hex, db: DB, request: Request) -> None:
     it = _item(db, request, item_id, "wbs.edit")
     try:
@@ -222,6 +233,7 @@ def unlink_task(item_id: Hex, task_id: Hex, db: DB, request: Request) -> None:
 
 
 @router.post("/api/projects/{project_id}/wbs/baseline")
+@access.policy("wbs.edit")
 def post_baseline(project_id: Hex, db: DB, request: Request) -> dict:
     """First time: sets the baseline (PM). Afterwards: an approval request for the differing items (PM·PL may request)."""
     access.require(db, request, "wbs.edit", project_id)
@@ -236,6 +248,7 @@ def post_baseline(project_id: Hex, db: DB, request: Request) -> dict:
 
 
 @router.get("/api/projects/{project_id}/wbs/baseline-diff")
+@access.policy("project.view")
 def baseline_diff(project_id: Hex, db: DB) -> dict:
     try:
         return {"items": wbs._baseline_diff(db, project_id)}  # noqa: SLF001

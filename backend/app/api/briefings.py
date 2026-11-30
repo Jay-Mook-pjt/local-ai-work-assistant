@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from app.api.deps import DB
+from app.core import access
 from app.core.security import actor, audit_request
 from app.intelligence import briefing as svc
 from app.models import Meeting, MeetingBriefing, Project
@@ -69,6 +70,7 @@ def _err(exc: svc.BriefingError) -> HTTPException:
 
 
 @router.post("/projects/{project_id}/briefings", response_model=BriefingDetail, status_code=status.HTTP_201_CREATED)
+@access.policy("briefing.create")
 def create(project_id: Id, body: BriefingIn, db: DB, request: Request) -> BriefingDetail:
     """Record sections now; AI questions / agenda follow from the worker (poll until status READY)."""
     try:
@@ -82,42 +84,54 @@ def create(project_id: Id, body: BriefingIn, db: DB, request: Request) -> Briefi
 
 
 @router.get("/projects/{project_id}/briefings", response_model=list[BriefingOut])
+@access.policy("project.view")
 def listing(project_id: Id, db: DB) -> list[BriefingOut]:
     rows = db.scalars(select(MeetingBriefing).where(MeetingBriefing.project_id == project_id).order_by(MeetingBriefing.created_at.desc()).limit(50))
     return [_out(db, b) for b in rows]
 
 
 @router.get("/meetings/{meeting_id}/briefing", response_model=BriefingDetail | None)
-def for_meeting(meeting_id: Id, db: DB) -> BriefingDetail | None:
+@access.policy("project.view")
+def for_meeting(meeting_id: Id, db: DB, request: Request) -> BriefingDetail | None:
+    m = db.get(Meeting, meeting_id)
+    if m is None:
+        raise HTTPException(404, "회의를 찾을 수 없습니다.")
+    access.require_on(db, request, "project.view", m.project_id, m.created_by, not_found="회의를 찾을 수 없습니다.", target=("meeting", m.id))  # SI-K
     b = db.scalar(select(MeetingBriefing).where(MeetingBriefing.meeting_id == meeting_id).order_by(MeetingBriefing.created_at.desc()).limit(1))
     return _out(db, b, BriefingDetail) if b else None
 
 
-def _load(db: DB, briefing_id: str) -> MeetingBriefing:
+def _load(db: DB, briefing_id: str, request: Request, perm: str = "project.view") -> MeetingBriefing:
+    """SI-K: the permission in the briefing's project (deleting: intel.manage, or the briefing's creator)."""
     b = db.get(MeetingBriefing, briefing_id)
     if b is None:
         raise HTTPException(404, "브리핑을 찾을 수 없습니다.")
+    access.require_on(db, request, perm, b.project_id, b.created_by, owner_too=perm == "intel.manage", not_found="브리핑을 찾을 수 없습니다.",
+                      target=("briefing", b.id))
     return b
 
 
 @router.get("/briefings/{briefing_id}", response_model=BriefingDetail)
-def detail(briefing_id: Id, db: DB) -> BriefingDetail:
-    return _out(db, _load(db, briefing_id), BriefingDetail)
+@access.policy("project.view")
+def detail(briefing_id: Id, db: DB, request: Request) -> BriefingDetail:
+    return _out(db, _load(db, briefing_id, request), BriefingDetail)
 
 
 @router.post("/briefings/{briefing_id}/regenerate", response_model=BriefingDetail, status_code=status.HTTP_201_CREATED)
+@access.policy("briefing.create")
 def regenerate(briefing_id: Id, db: DB, request: Request) -> BriefingDetail:
     """A new briefing with the same inputs on the current records (the earlier one is kept)."""
     try:
-        nb = svc.regenerate(db, _load(db, briefing_id), actor(request))
+        nb = svc.regenerate(db, _load(db, briefing_id, request, "briefing.create"), actor(request))
     except svc.BriefingError as exc:
         raise _err(exc) from exc
     return _out(db, nb, BriefingDetail)
 
 
 @router.delete("/briefings/{briefing_id}", status_code=status.HTTP_204_NO_CONTENT)
+@access.policy("intel.manage")
 def delete(briefing_id: Id, db: DB, request: Request) -> Response:
-    b = _load(db, briefing_id)
+    b = _load(db, briefing_id, request, "intel.manage")
     pid = b.project_id
     db.delete(b)
     db.commit()

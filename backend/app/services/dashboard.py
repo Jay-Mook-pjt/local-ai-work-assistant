@@ -130,24 +130,32 @@ class DashboardOverview(BaseModel):
 SEVERITY_ORDER = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
 
 
-def overview(db: Session, today: date | None = None) -> DashboardOverview:
+def overview(db: Session, today: date | None = None, visible=None) -> DashboardOverview:
+    """`visible` (access.Visible, SI-K): only the projects, meetings, tasks, reports and workflows the user may see."""
     today = today or date.today()
+    vis_all = visible is None or visible.all
+
+    def pw(stmt, col):  # rows of visible projects
+        return stmt if vis_all else stmt.where(col.in_(sorted(visible.projects)))
+
+    def mw(stmt):  # visible meetings
+        return stmt if vis_all else stmt.where(visible.meeting_clause())
     monday = today - timedelta(days=today.weekday())
     sunday = monday + timedelta(days=6)
     names = dict(db.execute(select(Project.id, Project.name)).all())
 
     # projects
-    by_status = Counter(dict(db.execute(select(Project.status, func.count()).group_by(Project.status)).all()))
+    by_status = Counter(dict(db.execute(pw(select(Project.status, func.count()), Project.id).group_by(Project.status)).all()))
     projects = ProjectCounts(total=sum(by_status.values()), in_progress=by_status.get("IN_PROGRESS", 0), by_status={s: by_status.get(s, 0) for s in PROJECT_STATUSES})
 
     # meetings this week (up to today and later this week — a scheduled meeting is shown too)
-    week_meetings = list(db.scalars(select(Meeting).where(Meeting.meeting_date >= monday, Meeting.meeting_date <= sunday)
+    week_meetings = list(db.scalars(mw(select(Meeting)).where(Meeting.meeting_date >= monday, Meeting.meeting_date <= sunday)
                                     .order_by(Meeting.meeting_date.desc(), Meeting.created_at.desc())))
     this_week = [MeetingBrief(id=m.id, title=m.title, meeting_date=m.meeting_date, status=m.status, project_id=m.project_id, project_name=names.get(m.project_id))
                  for m in week_meetings[:8]]
 
     # tasks (all of them once, then counted in Python with the same rules as the Tasks screen)
-    tasks = queries.list_tasks(db, status="ALL", today=today, limit=100_000)
+    tasks = queries.list_tasks(db, status="ALL", today=today, limit=100_000, visible=visible)
     open_ = [t for t in tasks if t.status not in CLOSED]
     overdue = sorted((t for t in open_ if t.is_overdue), key=lambda t: (t.due_date or date.min, t.meeting_date))
     lo, hi = datetime.combine(monday, time.min).astimezone(), datetime.combine(sunday, time.max).astimezone()
@@ -155,7 +163,7 @@ def overview(db: Session, today: date | None = None) -> DashboardOverview:
         ActionItemHistory.field == "status", ActionItemHistory.new_value.in_(("DONE", "COMPLETED")), ActionItemHistory.created_at >= lo,
         ActionItemHistory.created_at <= hi)))
     week_ids = {m.id for m in week_meetings}
-    decisions_all = queries.list_decisions(db)
+    decisions_all = queries.list_decisions(db, visible=visible)
     week = WeekSummary(
         start=monday, end=sunday, meetings=len(week_meetings),
         tasks_raised=sum(1 for t in tasks if t.meeting_id in week_ids),
@@ -172,20 +180,22 @@ def overview(db: Session, today: date | None = None) -> DashboardOverview:
     decisions = sorted((d for d in decisions_all if d.status in ("ACTIVE", "RECORDED")),
                        key=lambda d: (d.meeting_date or date.min, d.kind == "CONFIRMED"), reverse=True)[:6]
     # issues: confirmed open issues by severity, then recent minutes open issues
-    issues = [i for i in queries.list_issues(db) if i.kind != "NEXT_CHECK" and i.status not in ("RESOLVED", "CLOSED")]
+    issues = [i for i in queries.list_issues(db, visible=visible) if i.kind != "NEXT_CHECK" and i.status not in ("RESOLVED", "CLOSED")]
     issues.sort(key=lambda i: (i.kind != "CONFIRMED", SEVERITY_ORDER.get(i.severity or "", 9), -(i.meeting_date or date.min).toordinal()))
 
-    reports = list(db.scalars(select(Report).order_by(Report.created_at.desc()).limit(5)))
+    from app.services.report import service as report_service  # noqa: PLC0415
+
+    reports = report_service.listing(db, visible=visible)[:5]
 
     # per project progress (non-archived)
     progress = []
-    meeting_rows = db.execute(select(Meeting.project_id, func.count()).where(Meeting.project_id.is_not(None)).group_by(Meeting.project_id)).all()
+    meeting_rows = db.execute(mw(select(Meeting.project_id, func.count())).where(Meeting.project_id.is_not(None)).group_by(Meeting.project_id)).all()
     last_rows = db.execute(select(Meeting.project_id, func.max(Meeting.meeting_date)).where(Meeting.project_id.is_not(None), Meeting.meeting_date <= today)
                            .group_by(Meeting.project_id)).all()  # "최근" = latest meeting up to today, not one scheduled later
     last_by_project = dict(last_rows)
     meetings_by_project = {pid: (n, last_by_project.get(pid)) for pid, n in meeting_rows}
     open_issues_by_project = Counter(i.project.id for i in issues if i.project)
-    for p in db.scalars(select(Project).where(Project.status != "ARCHIVED").order_by(Project.name)):
+    for p in db.scalars(pw(select(Project), Project.id).where(Project.status != "ARCHIVED").order_by(Project.name)):
         mine = [t for t in tasks if t.project and t.project.id == p.id]
         done = sum(1 for t in mine if t.status in CLOSED)
         over = sum(1 for t in mine if t.status not in CLOSED and t.is_overdue)
@@ -195,8 +205,11 @@ def overview(db: Session, today: date | None = None) -> DashboardOverview:
                                         tasks_in_progress=prog, tasks_todo=len(mine) - done - over - prog, tasks_overdue=over,
                                         open_issues=open_issues_by_project.get(p.id, 0), meetings=n, last_meeting_date=last))
 
-    waiting_steps = db.scalar(select(func.count()).select_from(WorkflowStepRun).join(WorkflowExecution, WorkflowExecution.id == WorkflowStepRun.execution_id)
-                              .where(WorkflowExecution.status == "WAITING", WorkflowStepRun.status == "WAITING")) or 0
+    def ww(stmt):  # visible workflow runs
+        return stmt if vis_all else stmt.where(visible.owned_clause(WorkflowExecution.project_id, WorkflowExecution.created_by))
+
+    waiting_steps = db.scalar(ww(select(func.count()).select_from(WorkflowStepRun).join(WorkflowExecution, WorkflowExecution.id == WorkflowStepRun.execution_id)
+                                 .where(WorkflowExecution.status == "WAITING", WorkflowStepRun.status == "WAITING"))) or 0
     return DashboardOverview(
         today=today, projects=projects, week=week, this_week_meetings=this_week,
         open_tasks=len(open_), overdue_tasks=len(overdue), overdue=[brief(t) for t in overdue[:6]],
@@ -209,8 +222,9 @@ def overview(db: Session, today: date | None = None) -> DashboardOverview:
         project_progress=progress,
         pending=Pending(
             workflow_steps=waiting_steps,
-            draft_reports=db.scalar(select(func.count()).select_from(Report).where(Report.status == "DRAFT", Report.generation == "READY",
-                                                                                 Report.current_version > 0)) or 0,
-            failed_workflows=db.scalar(select(func.count()).select_from(WorkflowExecution).where(WorkflowExecution.status == "FAILED")) or 0,
+            draft_reports=sum(1 for r in report_service.listing(db, status="DRAFT", visible=visible) if r.generation == "READY" and r.current_version > 0)
+            if not vis_all else db.scalar(select(func.count()).select_from(Report).where(Report.status == "DRAFT", Report.generation == "READY",
+                                                                                       Report.current_version > 0)) or 0,
+            failed_workflows=db.scalar(ww(select(func.count()).select_from(WorkflowExecution).where(WorkflowExecution.status == "FAILED"))) or 0,
         ),
     )

@@ -57,11 +57,13 @@ class TypeIn(BaseModel):
 
 
 @router.get("/api/projects/{project_id}/deliverable-types")
+@access.policy("project.view")
 def project_types(project_id: Hex, db: DB) -> list[dict]:
     return [deliverable.type_out(t) for t in deliverable.types_for(db, project_id)]
 
 
 @router.post("/api/projects/{project_id}/deliverable-types", status_code=201)
+@access.policy("deliv.edit")
 def post_type(project_id: Hex, body: TypeIn, db: DB, request: Request) -> dict:
     access.require(db, request, "deliv.edit", project_id)
     try:
@@ -111,23 +113,27 @@ def _values(body: BaseModel) -> dict:
 
 
 @router.get("/api/projects/{project_id}/deliverables")
+@access.policy("project.view")
 def project_deliverables(project_id: Hex, db: DB, status: Status | None = None, type_id: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
                          q: Annotated[str | None, Query(max_length=200)] = None) -> list[dict]:
     return deliverable.list_for(db, [project_id], status=status, type_id=type_id, q=q)
 
 
 @router.get("/api/deliverables")
+@access.policy("login")
 def all_deliverables(db: DB, request: Request, status: Status | None = None, q: Annotated[str | None, Query(max_length=200)] = None) -> list[dict]:
     vis = access.visible_project_ids(db, current_user(request))
     return deliverable.list_for(db, None if vis is None else sorted(vis), status=status, q=q)
 
 
 @router.get("/api/projects/{project_id}/deliverables/gaps")
+@access.policy("project.view")
 def project_gaps(project_id: Hex, db: DB) -> dict:
     return deliverable.gaps(db, project_id)
 
 
 @router.post("/api/projects/{project_id}/deliverables", status_code=201)
+@access.policy("deliv.edit")
 def post_deliverable(project_id: Hex, body: DelivIn, db: DB, request: Request) -> dict:
     access.require(db, request, "deliv.edit", project_id)
     try:
@@ -139,6 +145,7 @@ def post_deliverable(project_id: Hex, body: DelivIn, db: DB, request: Request) -
 
 
 @router.get("/api/deliverables/{did}")
+@access.policy("project.view")
 def get_deliverable(did: Hex, db: DB, request: Request) -> dict:
     d = _load(db, request, did)
     u = current_user(request)
@@ -167,6 +174,7 @@ def get_deliverable(did: Hex, db: DB, request: Request) -> dict:
 
 
 @router.patch("/api/deliverables/{did}")
+@access.policy("deliv.edit")
 def patch_deliverable(did: Hex, body: DelivFields, db: DB, request: Request) -> dict:
     d = _load(db, request, did, "deliv.edit")
     v = _values(body)
@@ -179,6 +187,7 @@ def patch_deliverable(did: Hex, body: DelivFields, db: DB, request: Request) -> 
 
 
 @router.delete("/api/deliverables/{did}", status_code=204)
+@access.policy("deliv.edit")
 def delete_deliverable(did: Hex, db: DB, request: Request) -> None:
     d = _load(db, request, did, "deliv.edit")
     try:
@@ -189,6 +198,7 @@ def delete_deliverable(did: Hex, db: DB, request: Request) -> None:
 
 
 @router.post("/api/deliverables/{did}/transition")
+@access.policy("deliv.edit")
 def deliverable_transition(did: Hex, body: TransitionIn, db: DB, request: Request) -> dict:
     d = _load(db, request, did)
     u = current_user(request)
@@ -213,6 +223,7 @@ def deliverable_transition(did: Hex, body: TransitionIn, db: DB, request: Reques
 
 
 @router.post("/api/deliverables/{did}/versions", status_code=201)
+@access.policy("deliv.upload")
 def post_version(did: Hex, db: DB, request: Request, file: UploadFile | None = File(default=None),
                  document_id: Annotated[str | None, Form(pattern=r"^[0-9a-f]{32}$")] = None,
                  note: Annotated[str | None, Form(max_length=2000)] = None) -> dict:
@@ -236,6 +247,7 @@ def post_version(did: Hex, db: DB, request: Request, file: UploadFile | None = F
 
 
 @router.post("/api/deliverables/{did}/request-approval", status_code=201)
+@access.policy("deliv.edit")
 def deliverable_request_approval(did: Hex, db: DB, request: Request) -> dict:
     d = _load(db, request, did)
     u = current_user(request)

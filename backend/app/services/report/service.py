@@ -169,7 +169,36 @@ def reopen(db: Session, r: Report) -> None:
     db.commit()
 
 
-def listing(db: Session, *, project: str | None = None, kind: str | None = None, status: str | None = None) -> list[Report]:
+def scope_of(db: Session, r: Report) -> tuple[list[str] | None, str | None]:
+    """SI-K: (project ids, owner) a report covers. A meeting report follows its meeting; ids [] = no project (owner only);
+    None = every active project (only an ADMIN creates those: for anyone else 'all' is stored as their own projects)."""
+    if r.meeting_id and (m := db.get(Meeting, r.meeting_id)) is not None:
+        return ([m.project_id] if m.project_id else []), m.created_by
+    if r.project_id:
+        return [r.project_id], r.created_by
+    if r.project_ids:
+        return list(r.project_ids), r.created_by
+    if KINDS[r.kind].scope == "MEETING":  # its meeting is gone
+        return [], r.created_by
+    return None, r.created_by
+
+
+def allowed(db: Session, user, r: Report, perm: str) -> bool:
+    """The permission in EVERY project the report covers (so it never shows another project's records)."""
+    from app.core import access  # noqa: PLC0415
+
+    if access.is_admin(user):
+        return True
+    pids, owner = scope_of(db, r)
+    if pids is None:
+        return False
+    if not pids:
+        return access.owns(user, owner)
+    return all(access.can(db, user, perm, p) for p in pids)
+
+
+def listing(db: Session, *, project: str | None = None, kind: str | None = None, status: str | None = None, visible=None) -> list[Report]:
+    """`visible` (access.Visible, SI-K): only reports whose every project the user may see."""
     stmt = select(Report).order_by(Report.created_at.desc()).limit(500)
     if kind:
         stmt = stmt.where(Report.kind == kind)
@@ -180,4 +209,6 @@ def listing(db: Session, *, project: str | None = None, kind: str | None = None,
         rows = [r for r in rows if r.project_id is None]
     elif project:  # its own reports + multi-project reports that list it
         rows = [r for r in rows if r.project_id == project or project in (r.project_ids or [])]
+    if visible is not None and not visible.all:
+        rows = [r for r in rows if allowed(db, visible.user, r, "project.view")]
     return rows

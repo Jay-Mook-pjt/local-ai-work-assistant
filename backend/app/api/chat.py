@@ -6,6 +6,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException, Path, Request, Re
 from sqlalchemy import select
 
 from app.api.deps import DB
+from app.core import access
 from app.core.security import audit_request, current_user
 from app.db.session import SessionLocal
 from app.models import ChatSession, Project
@@ -46,7 +47,10 @@ def _load(db: DB, request: Request, session_id: str) -> ChatSession:
 
 
 @router.post("/sessions", response_model=ChatSessionOut, status_code=status.HTTP_201_CREATED)
+@access.policy("login")
 def create_session(body: ChatSessionIn, db: DB, request: Request) -> ChatSessionOut:
+    if body.project_id and db.get(Project, body.project_id) is not None:
+        access.require(db, request, "project.view", body.project_id)  # SI-K: a conversation is scoped only to a visible project
     try:
         return _out(db, [store.create_session(db, _uid(request), body.project_id, body.title)])[0]
     except store.ChatError as exc:
@@ -54,11 +58,13 @@ def create_session(body: ChatSessionIn, db: DB, request: Request) -> ChatSession
 
 
 @router.get("/sessions", response_model=list[ChatSessionOut])
+@access.policy("login")
 def list_sessions(db: DB, request: Request) -> list[ChatSessionOut]:
     return _out(db, store.list_sessions(db, _uid(request)))
 
 
 @router.get("/sessions/{session_id}", response_model=ChatSessionDetail)
+@access.policy("login")
 def get_session(session_id: Id, db: DB, request: Request) -> ChatSessionDetail:
     s = _load(db, request, session_id)
     out = _out(db, [s], ChatSessionDetail)[0]
@@ -67,8 +73,11 @@ def get_session(session_id: Id, db: DB, request: Request) -> ChatSessionDetail:
 
 
 @router.patch("/sessions/{session_id}", response_model=ChatSessionOut)
+@access.policy("login")
 def update_session(session_id: Id, body: ChatSessionUpdate, db: DB, request: Request) -> ChatSessionOut:
     s = _load(db, request, session_id)
+    if "project_id" in body.model_fields_set and body.project_id and db.get(Project, body.project_id) is not None:
+        access.require(db, request, "project.view", body.project_id)
     try:
         store.update_session(db, s, title=body.title, project_id=body.project_id, fields=body.model_fields_set)
     except store.ChatError as exc:
@@ -77,6 +86,7 @@ def update_session(session_id: Id, body: ChatSessionUpdate, db: DB, request: Req
 
 
 @router.delete("/sessions/{session_id}", status_code=status.HTTP_204_NO_CONTENT)
+@access.policy("login")
 def delete_session(session_id: Id, db: DB, request: Request) -> Response:
     s = _load(db, request, session_id)
     title = s.title
@@ -87,6 +97,7 @@ def delete_session(session_id: Id, db: DB, request: Request) -> Response:
 
 
 @router.post("/sessions/{session_id}/messages", response_model=AskOut, status_code=status.HTTP_202_ACCEPTED)
+@access.policy("login")
 def ask(session_id: Id, body: AskIn, db: DB, request: Request, background: BackgroundTasks) -> AskOut:
     """Saves the question and starts the answer; poll GET /sessions/{id} until it is no longer PENDING."""
     s = _load(db, request, session_id)

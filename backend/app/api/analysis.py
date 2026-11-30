@@ -1,7 +1,8 @@
 from fastapi import APIRouter, Body, HTTPException, status
 from sqlalchemy import select
 
-from app.api.deps import DB, MeetingDep
+from app.core import access
+from app.api.deps import DB, MeetingEdit
 from app.models import Meeting, MeetingMinutes
 from app.schemas.meeting import AnalyzeRequest, JobOut
 from app.services import job_service, llm_service, settings_service
@@ -10,7 +11,8 @@ router = APIRouter(prefix="/api", tags=["analysis"])
 
 
 @router.post("/meetings/{id}/analyze", response_model=JobOut, status_code=status.HTTP_202_ACCEPTED)
-def analyze(meeting: MeetingDep, db: DB, body: AnalyzeRequest = Body(default_factory=AnalyzeRequest)) -> JobOut:
+@access.policy("meeting.edit")
+def analyze(meeting: MeetingEdit, db: DB, body: AnalyzeRequest = Body(default_factory=AnalyzeRequest)) -> JobOut:
     """Queue the STT + analysis pipeline (also used to retry or re-analyse with another model).
 
     If a transcript already exists for the current audio, the worker reuses it and only

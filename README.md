@@ -422,6 +422,30 @@ scripts/offline/run-offline-test.sh project_memory_e2e               # 실제 �
 - **보고서 템플릿** (보고서 → 템플릿 관리): 종류별로 기본 섹션을 고르고 순서·제목을 바꾸거나, 작성 지침을 적은 **추가 섹션**을 넣습니다(최대 15개). 공통 템플릿은 관리자, 프로젝트 템플릿은 그 프로젝트의 PM·PL이 만들고, 지우지 않고 ‘사용 중지’합니다. 템플릿을 고르지 않으면 종류의 기본 구성을 씁니다. AI 초안을 못 만들 때 추가 섹션은 비워 두고 직접 쓰도록 표시합니다.
 - **DOCX 양식**: 템플릿에 회사 양식(.docx, 5MB 이하, 매크로 불가)을 올리면 DOCX로 내보낼 때 양식의 머리글·바닥글·스타일을 유지하고 본문만 보고서로 채웁니다. 양식 파일은 저장 폴더 안에 생성한 이름으로 보관하고 무결성(SHA-256)이 맞을 때만 씁니다. PDF는 기존 형식 그대로입니다. 양식이 없는 보고서의 DOCX는 이전과 동일합니다.
 
+## 권한 완성 · 관리 · 백업 (SI-K)
+
+- **모든 기능에 프로젝트 권한**: 회의·업무·문서·보고서·메일·AI 어시스턴트·워크플로·승인까지, 프로젝트 구성원 역할(PM·PL·구성원·테스트 담당)로 볼 수 있는 것과 할 수 있는 것을 정합니다. 구성원이 아닌 프로젝트의 기록은 목록·대시보드·검색·AI 답변 어디에도 나오지 않고, 주소로 열면 ‘찾을 수 없습니다’로 답합니다.
+  - 회의 등록·회의록 편집·메일 작성 발송(미리보기 후 사람이 직접): 구성원 전체 / 회의 삭제·프로젝트에서 빼기: PM·PL 또는 등록한 사람 / 업무 수정: PM·PL 또는 그 업무의 담당자(표시 이름이 담당자와 같은 사용자)
+  - 보고서 작성: PM·PL, 확정·삭제: PM. 여러 프로젝트 보고서는 그 프로젝트를 모두 볼 수 있어야 보입니다. 관리자가 아닌 사람의 ‘전체 프로젝트’ 보고서는 그 사람이 보고서를 쓸 수 있는 프로젝트로 정해 저장합니다.
+  - **프로젝트가 없는 회의·업무·문서·연락처는 등록한 사람과 관리자만** 봅니다. SI-K 이전에 만든 회의(등록자 기록 없음)는 관리자만 봅니다.
+  - AI 어시스턴트는 질문한 사람이 볼 수 있는 프로젝트의 기록만 읽습니다(답할 때마다 다시 확인).
+- **경로마다 권한 선언**: 모든 API 경로에 ‘누가 부를 수 있는지’를 선언했고, 선언이 없는 경로는 거부합니다. 테스트가 경로 전체를 비구성원·역할별·관리자 아님으로 호출해 거부되는지 확인합니다.
+- **관리 화면** (`/admin`, 관리자에게만 메뉴 표시):
+  - 사용자: 추가(처음 비밀번호는 관리자가 정해 본인에게 전달), 역할·표시 이름·이메일·조직 수정, 사용 중지/다시 사용, 비밀번호 바꾸기(그 사용자는 모든 기기에서 로그아웃). 마지막 관리자는 역할 변경·사용 중지가 막히고, 자기 계정은 사용 중지할 수 없습니다.
+  - 조직: 부서·팀 트리(상위 조직), 코드, 사용 중지.
+  - 승인 정책: ‘PL도 요구사항을 승인할 수 있음’(기본 켜짐), ‘요청한 사람은 자기 요청을 승인할 수 없음’(기본 꺼짐).
+  - 백업: 지금 백업(실행 중에도 일관된 사본, 만든 뒤 무결성 검사), 목록, **복원 미리보기**(지금 DB와 테이블별 건수 비교·경고·복원 순서). 복원 자체는 앱이 하지 않습니다. 앱을 멈추고 안내된 순서대로 직접 합니다.
+- 계정·조직은 지우지 않고 사용 중지합니다. 관리 작업은 모두 감사 로그에 남고, 비밀번호는 남기지 않습니다.
+
+## 운영 배포 · PostgreSQL (SI-L)
+
+자세한 절차: [docs/DEPLOY.md](docs/DEPLOY.md)
+- **상시 운영(launchd)**: `scripts/launchd/install.sh`로 백엔드·작업자·프런트엔드를 운영 모드(`--reload` 없음, `next start`)로 등록합니다. 비정상 종료 시 다시 켜지고 로그인하면 자동 시작됩니다. 먼저 `--dry-run`으로 확인할 수 있고, `uninstall.sh`로 해제합니다. 개발은 지금처럼 `scripts/start.sh`.
+- **정기 백업**: 매일 03:00, 정기 백업만 최근 30개 보관(수동·업데이트 전 백업은 지우지 않음). 지금 바로: `scripts/backup.sh`. 큰 로그는 `logs/archive/`에 압축 보관(지우지 않음).
+- **PostgreSQL 17 지원**: `DATABASE_URL=postgresql+psycopg://…`로 같은 앱이 PostgreSQL에서 동작합니다. 이미 적용된 SQLite 마이그레이션은 그대로 두고 `migrations/postgresql/`의 같은 번호 파일이 같은 일을 합니다. 문서 검색은 PostgreSQL 전문 검색 색인(GIN)을 씁니다.
+- **전환**: `scripts/switch-to-postgres.sh` — 앱 중지 → SQLite 백업 → 데이터 이전(빈 DB에만) → 테이블마다 행 수·모든 값 검증 → `.env` 변경(이전 파일 보관) → 앱 시작. 실패하면 `.env`를 바꾸지 않고 SQLite로 다시 시작합니다. 이전 도구만 따로: `python -m app.db.transfer`.
+- **백업·복원 미리보기**: PostgreSQL에서는 `pg_dump`로 백업하고, 미리보기는 임시 DB에 복원해 건수를 비교한 뒤 그 임시 DB를 지웁니다.
+
 ## 처음 설정
 
 ```bash
@@ -554,10 +578,24 @@ scripts/offline/run-offline-test.sh
 | 5 | DOCX·이메일 | ✅ 완료 (실제 발송은 SMTP 계정 입력 필요) |
 | 6 | 통합 테스트 | ✅ 완료 |
 | 6-1 | 로컬 AI 폐쇄망 검증 | ✅ 완료 (Homebrew 도구 오프라인 설치는 미검증) |
-| 7 | 로컬 운영(launchd, 백업) | ⏳ 예정 |
+| 7 | 로컬 운영(launchd, 백업) | ✅ SI-L에서 준비 (launchd 등록은 사용자가 실행, docs/DEPLOY.md) |
 | 8 | 프로젝트 메모리 (8-1 ~ 8-8) | ✅ 완료 (의미 기반 검색은 PI-6에서 도입) |
 
 ## 변경 이력
+- **SI-L 운영 배포 · PostgreSQL**:
+  - PostgreSQL 17(Homebrew) 설치, TCP 접속 비밀번호 필수(scram-sha-256), 앱 전용 역할 `lawa`. 드라이버 `psycopg[binary]` 3.2 추가(wheelhouse 포함)
+  - SQLite·PostgreSQL 양쪽 지원: 연결 설정, 마이그레이션 실행기(데이터베이스별 마이그레이션, PostgreSQL 적용 전 `pg_dump`), 적용된 0001~0005의 PostgreSQL판, 문서 검색 색인, 관리 화면 백업·복원 미리보기, `BACKUP_DIR` 설정
+  - 고친 것: `intel_cache.fingerprint`가 길이 64로 정의됐지만 실제 값은 170자(SQLite는 길이를 검사하지 않음) → 길이 제한 없는 Text로 정의(SQLite 테이블은 바뀌지 않음, 복사본 리허설·백업 후 반영)
+  - 이전 도구 `app.db.transfer`(빈 대상에만, 원본 읽기 전용, 행 수·모든 값 검증)와 전환 스크립트 `scripts/switch-to-postgres.sh`
+  - launchd: `scripts/run-service.sh`, `scripts/launchd/{install,uninstall,status}.sh`, 정기 백업 `app.ops.backup`(정기 백업 30개 보관), 로그 보관 `app.ops.logs`
+  - pytest: SQLite 601개 통과(PostgreSQL 전용 6개 건너뜀), PostgreSQL 605개 통과(SQLite 전용 2개 건너뜀). 변이 확인 20개 모두 검출
+- **SI-K 권한 완성 · 관리 · 백업**:
+  - DB: `meetings.created_by`, `contacts.created_by`(NULL 허용, 색인 1개) — 실제 DB 복사본에 두 번 적용해 기존 68개 테이블 값 동일·무결성 정상 확인, 수동 백업(`meeting-before-si-k-…db`) 후 적용
+  - 권한 14개 추가(`meeting.*`, `memory.decide`, `task.edit`, `doc.*`, `report.create`·`report.finalize`, `mail.send`, `contact.manage`, `intel.manage`, `briefing.create`, `workflow.run`). 모든 API 경로 250개에 `access.policy()` 선언, 앱 공통 검사가 선언 없는 경로·관리자 전용 경로를 막고 주소의 프로젝트에서 선언된 권한을 확인
+  - 대상별 검사(회의·업무·문서·보고서·연락처·워크플로·브리핑·결정 흐름·위험 신호·작업 상태·승인)와 목록·대시보드·메일 이력·AI 어시스턴트 범위 필터. 관리자는 이전과 같이 모두 봅니다
+  - 승인 정책(`app_settings.approval_policy`): PL 요구사항 승인 켜고 끄기, 요청자 본인 승인 금지
+  - 관리 API `/api/admin/users`·`/organizations`·`/approval-policy`·`/backups`(생성·목록·복원 미리보기)와 `/admin` 화면
+  - pytest 594개(SI-K 38개 추가), vitest 89개. 변이 확인 59개 모두 테스트가 잡음
 - **SI-J SI 보고서 · 템플릿**:
   - 새 테이블 `report_templates`, `reports.template_id`(NULL 허용, 템플릿 삭제 시 NULL) — 실제 DB 복사본에 두 번 적용해 기존 값 동일·무결성 정상 확인, 수동 백업 후 적용
   - 보고서 종류 4종(CHANGE·TEST·DELIVERABLE·COMPLETION), `services/report/si_data.py`(SI 기록 → 근거·표·수치), `services/report/templates.py`, API `/api/report-templates`(목록·생성·수정·사용 중지·DOCX 양식 올리기/해제/내려받기). 권한 `report.template`(PM·PL), 공통 템플릿은 관리자

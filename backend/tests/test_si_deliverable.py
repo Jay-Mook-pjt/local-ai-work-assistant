@@ -17,14 +17,11 @@ TYPES = {"PROJECT_PLAN", "REQUIREMENTS_SPEC", "FUNCTIONAL_DESIGN", "TEST_PLAN", 
 @pytest.fixture
 def seeded(db):
     """The common types as migration 0005 inserts them (tests start from create_all)."""
-    import importlib.util
 
     from app.db import migrate
     from app.db.session import engine
 
-    spec = importlib.util.spec_from_file_location("m0005", migrate.MIGRATIONS_DIR / "0005_deliverable_types.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
+    mod = next(m for m in migrate.discover() if m.version == 5).load(engine.dialect.name)  # SI-L: the PostgreSQL twin on PostgreSQL
     for _ in range(2):  # idempotent
         with engine.begin() as conn:
             mod.upgrade(conn)

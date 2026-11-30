@@ -56,6 +56,7 @@ def _approval_out(r) -> dict | None:
 
 
 @router.get("/api/projects/{project_id}/trace/objects")
+@access.policy("project.view")
 def trace_objects(project_id: Hex, db: DB, type: ObjType, q: Annotated[str | None, Query(max_length=100)] = None) -> list[dict]:  # noqa: A002
     try:
         return trace.objects(db, project_id, type, q)
@@ -112,12 +113,14 @@ def _req(db, request: Request, rid: str, perm: str):
 
 
 @router.get("/api/projects/{project_id}/requirements")
+@access.policy("project.view")
 def project_requirements(project_id: Hex, db: DB, status: ReqStatus | None = None, category: Category | None = None,
                          q: Annotated[str | None, Query(max_length=200)] = None) -> list[dict]:
     return requirement.list_for(db, [project_id], status=status, category=category, q=q)
 
 
 @router.get("/api/requirements")
+@access.policy("login")
 def all_requirements(db: DB, request: Request, status: ReqStatus | None = None, category: Category | None = None,
                      q: Annotated[str | None, Query(max_length=200)] = None) -> list[dict]:
     vis = access.visible_project_ids(db, current_user(request))
@@ -125,6 +128,7 @@ def all_requirements(db: DB, request: Request, status: ReqStatus | None = None, 
 
 
 @router.post("/api/projects/{project_id}/requirements", status_code=201)
+@access.policy("req.edit")
 def post_requirement(project_id: Hex, body: ReqIn, db: DB, request: Request) -> dict:
     access.require(db, request, "req.edit", project_id)
     if body.source_ref is not None and len(str(body.source_ref)) > 2000:
@@ -138,6 +142,7 @@ def post_requirement(project_id: Hex, body: ReqIn, db: DB, request: Request) -> 
 
 
 @router.get("/api/requirements/{rid}")
+@access.policy("project.view")
 def get_requirement(rid: Hex, db: DB, request: Request) -> dict:
     r = _req(db, request, rid, "project.view")
     u = current_user(request)
@@ -162,6 +167,7 @@ def get_requirement(rid: Hex, db: DB, request: Request) -> dict:
 
 
 @router.patch("/api/requirements/{rid}")
+@access.policy("req.edit")
 def patch_requirement(rid: Hex, body: ReqPatch, db: DB, request: Request) -> dict:
     r = _req(db, request, rid, "req.edit")
     values = _values(body, drop=("change_reason", "change_request_id"))
@@ -182,6 +188,7 @@ def patch_requirement(rid: Hex, body: ReqPatch, db: DB, request: Request) -> dic
 
 
 @router.post("/api/requirements/{rid}/transition")
+@access.policy("req.edit")
 def requirement_transition(rid: Hex, body: TransitionIn, db: DB, request: Request) -> dict:
     r = _req(db, request, rid, "project.view")
     rule = requirement.transition_rule(r.status, body.to)
@@ -197,6 +204,7 @@ def requirement_transition(rid: Hex, body: TransitionIn, db: DB, request: Reques
 
 
 @router.post("/api/requirements/{rid}/request-approval", status_code=201)
+@access.policy("req.edit")
 def requirement_request_approval(rid: Hex, db: DB, request: Request) -> dict:
     r = _req(db, request, rid, "req.edit")
     try:
@@ -207,6 +215,7 @@ def requirement_request_approval(rid: Hex, db: DB, request: Request) -> dict:
 
 
 @router.delete("/api/requirements/{rid}", status_code=204)
+@access.policy("req.edit")
 def delete_requirement(rid: Hex, db: DB, request: Request) -> None:
     r = _req(db, request, rid, "req.edit")
     try:
@@ -270,17 +279,20 @@ def _cr(db, request: Request, cid: str, perm: str | None, *, requester_ok: bool 
 
 
 @router.get("/api/projects/{project_id}/change-requests")
+@access.policy("project.view")
 def project_crs(project_id: Hex, db: DB, status: CrStatus | None = None, q: Annotated[str | None, Query(max_length=200)] = None) -> list[dict]:
     return change.list_for(db, [project_id], status=status, q=q)
 
 
 @router.get("/api/change-requests")
+@access.policy("login")
 def all_crs(db: DB, request: Request, status: CrStatus | None = None, q: Annotated[str | None, Query(max_length=200)] = None) -> list[dict]:
     vis = access.visible_project_ids(db, current_user(request))
     return change.list_for(db, None if vis is None else sorted(vis), status=status, q=q)
 
 
 @router.post("/api/projects/{project_id}/change-requests", status_code=201)
+@access.policy("cr.create")
 def post_cr(project_id: Hex, body: CrIn, db: DB, request: Request) -> dict:
     access.require(db, request, "cr.create", project_id)
     u = current_user(request)
@@ -294,6 +306,7 @@ def post_cr(project_id: Hex, body: CrIn, db: DB, request: Request) -> dict:
 
 
 @router.get("/api/change-requests/{cid}")
+@access.policy("project.view")
 def get_cr(cid: Hex, db: DB, request: Request) -> dict:
     c = _cr(db, request, cid, None)
     u = current_user(request)
@@ -317,6 +330,7 @@ def get_cr(cid: Hex, db: DB, request: Request) -> dict:
 
 
 @router.patch("/api/change-requests/{cid}")
+@access.policy("cr.edit")
 def patch_cr(cid: Hex, body: CrFields, db: DB, request: Request) -> dict:
     c = _cr(db, request, cid, "cr.edit", requester_ok=True)
     u = current_user(request)
@@ -332,6 +346,7 @@ def patch_cr(cid: Hex, body: CrFields, db: DB, request: Request) -> dict:
 
 
 @router.post("/api/change-requests/{cid}/transition")
+@access.policy("cr.edit")
 def cr_transition(cid: Hex, body: TransitionIn, db: DB, request: Request) -> dict:
     c = _cr(db, request, cid, None)
     rule = change.transition_rule(c.status, body.to)
@@ -349,6 +364,7 @@ def cr_transition(cid: Hex, body: TransitionIn, db: DB, request: Request) -> dic
 
 
 @router.post("/api/change-requests/{cid}/analyze")
+@access.policy("cr.impact")
 def cr_analyse(cid: Hex, db: DB, request: Request) -> dict:
     c = _cr(db, request, cid, "cr.impact")
     try:
@@ -360,6 +376,7 @@ def cr_analyse(cid: Hex, db: DB, request: Request) -> dict:
 
 
 @router.post("/api/change-requests/{cid}/impacts", status_code=201)
+@access.policy("cr.impact")
 def cr_add_impact(cid: Hex, body: ImpactIn, db: DB, request: Request) -> dict:
     c = _cr(db, request, cid, "cr.impact")
     try:
@@ -372,6 +389,7 @@ def cr_add_impact(cid: Hex, body: ImpactIn, db: DB, request: Request) -> dict:
 
 
 @router.patch("/api/change-impacts/{iid}")
+@access.policy("cr.impact")
 def cr_decide_impact(iid: Hex, body: ImpactPatch, db: DB, request: Request) -> dict:
     try:
         i = change.get_impact(db, iid)
@@ -389,6 +407,7 @@ def cr_decide_impact(iid: Hex, body: ImpactPatch, db: DB, request: Request) -> d
 
 
 @router.post("/api/change-requests/{cid}/request-approval", status_code=201)
+@access.policy("cr.edit")
 def cr_request_approval(cid: Hex, db: DB, request: Request) -> dict:
     c = _cr(db, request, cid, "cr.edit")
     try:
@@ -409,6 +428,7 @@ def _job_out(job) -> dict | None:
 
 
 @router.post("/api/change-requests/{cid}/analyze-ai", status_code=202)
+@access.policy("cr.impact")
 def cr_analyse_ai(cid: Hex, db: DB, request: Request) -> dict:
     """Queues the local-LLM impact suggestions (stored as PROPOSED impacts, origin AI)."""
     c = _cr(db, request, cid, "cr.impact")
@@ -424,7 +444,8 @@ def _meeting(db, request: Request, mid: str, perms: tuple[str, ...]) -> Meeting:
     m = db.get(Meeting, mid)
     if m is None:
         raise HTTPException(404, "회의를 찾을 수 없습니다.")
-    if not m.project_id:
+    if not m.project_id:  # SI-K: someone else's meeting without a project is answered like a missing one
+        access.require_on(db, request, "project.view", None, m.created_by, not_found="회의를 찾을 수 없습니다.", target=("meeting", m.id))
         raise HTTPException(409, "프로젝트에 연결된 회의만 요구사항·변경 요청 후보를 찾을 수 있습니다.")
     u = current_user(request)
     if not any(access.can(db, u, p, m.project_id) for p in perms):
@@ -433,6 +454,7 @@ def _meeting(db, request: Request, mid: str, perms: tuple[str, ...]) -> Meeting:
 
 
 @router.get("/api/meetings/{mid}/candidates")
+@access.policy("project.view")
 def meeting_candidates(mid: Hex, db: DB, request: Request) -> dict:
     m = _meeting(db, request, mid, ("project.view",))
     u = current_user(request)
@@ -445,6 +467,7 @@ def meeting_candidates(mid: Hex, db: DB, request: Request) -> dict:
 
 
 @router.post("/api/meetings/{mid}/candidates", status_code=202)
+@access.policy("req.edit")
 def run_meeting_candidates(mid: Hex, db: DB, request: Request) -> dict:
     m = _meeting(db, request, mid, ("req.edit", "cr.edit"))
     try:

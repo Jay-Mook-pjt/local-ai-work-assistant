@@ -53,6 +53,7 @@ class AuditOut(BaseModel):
 
 
 @router.get("/approvals", response_model=list[ApprovalOut])
+@access.policy("login")
 def list_approvals(
     db: DB,
     request: Request,
@@ -60,15 +61,26 @@ def list_approvals(
     project_id: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
     kind: Annotated[str | None, Query(max_length=40)] = None,
 ) -> list[ApprovalOut]:
-    vis = access.visible_project_ids(db, current_user(request))  # SI-D: requests of invisible projects are not listed
+    vis = access.Visible(db, current_user(request))  # SI-D: requests of invisible projects are not listed; SI-K: nor others' requests without a project
     return [ApprovalOut.model_validate(r) for r in approvals.list_requests(db, status=status, project_id=project_id, kind=kind)
-            if vis is None or r.project_id is None or r.project_id in vis]
+            if vis.project_ok(r.project_id, _owner(db, r))]
+
+
+def _owner(db, req) -> str | None:
+    """A request without a project belongs to its meeting's registrant (meeting-based proposals), else to nobody but ADMIN."""
+    from app.models import Meeting  # noqa: PLC0415
+
+    if req.target_type == "meeting" and req.target_id and (m := db.get(Meeting, req.target_id)) is not None:
+        return m.created_by
+    return None
 
 
 def _decide(db, request: Request, req_id: str, approve: bool, body: DecisionIn) -> ApprovalOut:
     from app.models import ApprovalRequest  # noqa: PLC0415
 
     req = db.get(ApprovalRequest, req_id)
+    if req is not None and not req.project_id:  # SI-K: ADMIN, or the registrant of the meeting it came from
+        access.require_on(db, request, "project.view", None, _owner(db, req), not_found="승인 요청을 찾을 수 없습니다.", target=("approval_request", req.id))
     if req is not None and req.project_id:  # SI-D: only a user with the kind's permission in that project decides
         h = approvals.HANDLERS.get(req.kind)
         named = h is not None and h.can_decide is not None and access.can(db, current_user(request), "project.view", req.project_id) \
@@ -83,16 +95,19 @@ def _decide(db, request: Request, req_id: str, approve: bool, body: DecisionIn) 
 
 
 @router.post("/approvals/{req_id}/approve", response_model=ApprovalOut)
+@access.policy("project.view")
 def approve(req_id: ReqId, db: DB, request: Request, body: DecisionIn | None = None) -> ApprovalOut:
     return _decide(db, request, req_id, True, body or DecisionIn())
 
 
 @router.post("/approvals/{req_id}/reject", response_model=ApprovalOut)
+@access.policy("project.view")
 def reject(req_id: ReqId, db: DB, request: Request, body: DecisionIn | None = None) -> ApprovalOut:
     return _decide(db, request, req_id, False, body or DecisionIn())
 
 
 @router.get("/audit-logs", response_model=list[AuditOut])
+@access.policy("admin")
 def audit_logs(
     db: DB,
     action: Annotated[str | None, Query(max_length=40)] = None,

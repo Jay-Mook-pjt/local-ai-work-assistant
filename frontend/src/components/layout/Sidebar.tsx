@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Icon, type IconName } from "@/components/common/Icon";
 import { cx } from "@/components/common/ui";
+import { getAccess } from "@/services/si";
 
 type NavItem = { href: string; label: string; icon: IconName; match: (p: string) => boolean; sub?: boolean };
 
@@ -50,6 +51,22 @@ const GROUPS: { title?: string; items: NavItem[] }[] = [
     ],
   },
 ];
+// SI-K: shown to system administrators only (the page and its API check it again)
+const ADMIN_ITEM: NavItem = { href: "/admin", label: "관리", icon: "settings", match: (p) => p.startsWith("/admin") };
+
+function useIsAdmin(): boolean {
+  const [admin, setAdmin] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    getAccess()
+      .then((a) => alive && setAdmin(a.system_role === "ADMIN"))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return admin;
+}
 
 type Props = { onNavigate?: () => void };
 
@@ -68,6 +85,8 @@ function SidebarWithPath(props: Props) {
 }
 
 function SidebarView({ pathname, onNavigate }: Props & { pathname: string }) {
+  const admin = useIsAdmin();
+  const groups = admin ? GROUPS.map((g, i) => (i === GROUPS.length - 1 ? { ...g, items: [...g.items, ADMIN_ITEM] } : g)) : GROUPS;
   return (
     <nav className="flex h-full flex-col">
       <div className="flex h-16 items-center gap-2.5 px-5">
@@ -80,7 +99,7 @@ function SidebarView({ pathname, onNavigate }: Props & { pathname: string }) {
         </div>
       </div>
       <div className="flex-1 overflow-y-auto px-3 py-2">
-        {GROUPS.map((g, gi) => (
+        {groups.map((g, gi) => (
           <div key={gi} className={gi ? "mt-3" : undefined}>
             {g.title && <p className="muted px-3 pb-1 text-[11px] font-semibold tracking-wide">{g.title}</p>}
             <ul className="space-y-0.5">

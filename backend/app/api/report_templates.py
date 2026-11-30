@@ -66,6 +66,7 @@ def _load(db, request: Request, tid: str, manage: bool = False):
 
 
 @router.get("")
+@access.policy("login")
 def list_templates(db: DB, request: Request, kind: Kind | None = None, project_id: Annotated[str | None, Query(pattern=r"^[0-9a-f]{32}$")] = None,
                    include_inactive: bool = False) -> list[dict]:
     if project_id:
@@ -74,6 +75,7 @@ def list_templates(db: DB, request: Request, kind: Kind | None = None, project_i
 
 
 @router.post("", status_code=201)
+@access.policy("report.template")
 def create_template(body: TemplateIn, db: DB, request: Request) -> dict:
     _manage(db, request, body.project_id)
     try:
@@ -86,6 +88,7 @@ def create_template(body: TemplateIn, db: DB, request: Request) -> dict:
 
 
 @router.get("/{tid}")
+@access.policy("project.view")
 def get_template(tid: Hex, db: DB, request: Request) -> dict:
     t = _load(db, request, tid)
     u = current_user(request)
@@ -94,6 +97,7 @@ def get_template(tid: Hex, db: DB, request: Request) -> dict:
 
 
 @router.patch("/{tid}")
+@access.policy("report.template")
 def patch_template(tid: Hex, body: TemplatePatch, db: DB, request: Request) -> dict:
     t = _load(db, request, tid, manage=True)
     try:
@@ -106,6 +110,7 @@ def patch_template(tid: Hex, body: TemplatePatch, db: DB, request: Request) -> d
 
 
 @router.post("/{tid}/docx")
+@access.policy("report.template")
 def upload_form(tid: Hex, db: DB, request: Request, file: UploadFile = File(...)) -> dict:
     t = _load(db, request, tid, manage=True)
     length = request.headers.get("content-length")
@@ -123,6 +128,7 @@ def upload_form(tid: Hex, db: DB, request: Request, file: UploadFile = File(...)
 
 
 @router.delete("/{tid}/docx")
+@access.policy("report.template")
 def clear_form(tid: Hex, db: DB, request: Request) -> dict:
     t = _load(db, request, tid, manage=True)
     templates.clear_docx(db, t)
@@ -131,6 +137,7 @@ def clear_form(tid: Hex, db: DB, request: Request) -> dict:
 
 
 @router.get("/{tid}/docx")
+@access.policy("project.view")
 def download_form(tid: Hex, db: DB, request: Request) -> Response:
     t = _load(db, request, tid)
     p = templates.docx_file(t)

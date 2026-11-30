@@ -128,11 +128,14 @@ def _norm(s: str) -> str:
     return re.sub(r"[\s\-_·()\[\]]", "", s).lower()
 
 
-def mentioned_projects(db: Session, question: str) -> list[Project]:
-    """Projects named in the question by code, full name, or a distinctive part of the name (≥ 3 chars)."""
+def mentioned_projects(db: Session, question: str, allowed: set[str] | None = None) -> list[Project]:
+    """Projects named in the question by code, full name, or a distinctive part of the name (≥ 3 chars).
+    `allowed` (SI-K): only these project ids are considered (None = every project)."""
     q = _norm(question)
     out = []
     for p in db.scalars(select(Project).order_by(Project.name)):
+        if allowed is not None and p.id not in allowed:
+            continue
         names = {_norm(p.project_code), _norm(p.name)}
         names |= {_norm(w) for w in re.split(r"[\s/·,()]+", p.name) if len(_norm(w)) >= 3 and _norm(w) not in _GENERIC_NAME_PARTS}
         if any(n and len(n) >= 2 and n in q for n in names):
@@ -155,20 +158,24 @@ class Scope:
         return {"how": self.how, "projects": [{"id": p.id, "name": p.name, "code": p.project_code} for p in self.projects]}
 
 
-def scope(db: Session, question: str, session_project_id: str | None) -> Scope:
+def scope(db: Session, question: str, session_project_id: str | None, allowed: set[str] | None = None) -> Scope:
     """Session project wins (a fixed-scope conversation never reads other projects). Otherwise the
-    projects named in the question; otherwise every non-archived project, kept apart per project."""
+    projects named in the question; otherwise every non-archived project, kept apart per project.
+    `allowed` (SI-K): the projects the asking user may see (None = ADMIN, every project); others are never read
+    and a project the user may not see is treated as if it did not exist."""
     if session_project_id:
         p = db.get(Project, session_project_id)
+        if p is not None and allowed is not None and p.id not in allowed:
+            return Scope([], "SESSION", "이 대화의 프로젝트를 볼 권한이 없습니다.", foreign_only=True)
         if p is not None:
-            mentioned = mentioned_projects(db, question)
+            mentioned = mentioned_projects(db, question, allowed)
             named = [x for x in mentioned if x.id != p.id]
             note = f"이 대화는 '{p.name}' 프로젝트로 범위가 정해져 있어 다른 프로젝트({', '.join(x.name for x in named)})는 찾지 않았습니다." if named else None
             return Scope([p], "SESSION", note, foreign_only=bool(named) and len(named) == len(mentioned))
-    named = mentioned_projects(db, question)
+    named = mentioned_projects(db, question, allowed)
     if named:
         return Scope(named, "MENTIONED")
-    active = list(db.scalars(select(Project).where(Project.status != "ARCHIVED").order_by(Project.name)))
+    active = [p for p in db.scalars(select(Project).where(Project.status != "ARCHIVED").order_by(Project.name)) if allowed is None or p.id in allowed]
     return Scope(active, "ALL")
 
 

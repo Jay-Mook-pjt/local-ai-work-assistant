@@ -32,5 +32,5 @@ def test_health_degraded_when_ollama_unreachable(monkeypatch):
 def test_settings_resolve_paths_to_project_root():
     s = get_settings()
     assert s.storage_dir.is_absolute()
-    assert s.resolved_database_url.startswith("sqlite:////")
+    assert s.resolved_database_url.startswith(("sqlite:////", "postgresql"))  # SI-L: PostgreSQL URLs are used as given
     assert Settings(allowed_audio_extensions=" MP3, .wav ").allowed_extension_set == {"mp3", "wav"}

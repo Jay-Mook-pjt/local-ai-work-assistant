@@ -1,6 +1,7 @@
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile, status
 
-from app.api.deps import DB, MeetingDep
+from app.core import access
+from app.api.deps import DB, MeetingEdit
 from app.config import get_settings
 from app.schemas.meeting import MeetingOut
 from app.services import audio_service
@@ -9,7 +10,8 @@ router = APIRouter(prefix="/api", tags=["audio"])
 
 
 @router.post("/meetings/{id}/audio", response_model=MeetingOut, status_code=status.HTTP_201_CREATED)
-def upload_audio(meeting: MeetingDep, db: DB, request: Request, file: UploadFile = File(...)) -> MeetingOut:
+@access.policy("meeting.edit")
+def upload_audio(meeting: MeetingEdit, db: DB, request: Request, file: UploadFile = File(...)) -> MeetingOut:
     # Cheap early reject before reading the body (multipart overhead allowed).
     limit = get_settings().max_upload_mb * 1024 * 1024
     length = request.headers.get("content-length")
