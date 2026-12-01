@@ -37,7 +37,7 @@ class ProjectMember(Base):
     id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
     project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
     user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    project_role: Mapped[str] = mapped_column(String(20))  # PM | PL | MEMBER | TESTER
+    project_role: Mapped[str] = mapped_column(String(20))  # PM | PL | DEVELOPER | MEMBER | TESTER
     responsibility: Mapped[str | None] = mapped_column(Text, nullable=True)
     joined_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     left_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

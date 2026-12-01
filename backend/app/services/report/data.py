@@ -201,6 +201,10 @@ def gather(db: Session, r: Report, today: date | None = None) -> ReportData:
     if kind.scope == "MEETING":
         m = db.get(Meeting, r.meeting_id)
         data.sources, data.tables = _meeting_detail(db, projects[0] if projects else None, m)
+    elif kind.scope == "PERSONAL":  # role-based workspace PHASE 8
+        from app.services.report import personal  # noqa: PLC0415
+
+        data.sources, data.tables, data.facts = personal.gather(db, r, projects, today)
     else:
         if not projects:
             raise ReportError("보고서에 포함할 프로젝트가 없습니다.", 422)
@@ -242,6 +246,10 @@ def gather(db: Session, r: Report, today: date | None = None) -> ReportData:
                 open_all += [(pr, t, None) for t in open_]
             if r.kind in ("WEEKLY", "MONTHLY", "PROJECT", "TECH"):
                 mine += _decisions(db, pr, r.period_start, r.period_end, 8)
+            if r.kind in ("WEEKLY", "MONTHLY", "PROJECT"):  # PHASE 8: members' submitted personal reports of this project
+                from app.services.report import personal  # noqa: PLC0415
+
+                mine += personal.quotable(db, pr, r.period_start, r.period_end, 6)
             if r.kind in ("WEEKLY", "MONTHLY", "PROJECT", "ISSUE"):
                 mine += _issues(db, pr, None if r.kind == "ISSUE" and not r.period_start else r.period_start, r.period_end, 12 if r.kind == "ISSUE" else 6)
             if r.kind == "ISSUE":

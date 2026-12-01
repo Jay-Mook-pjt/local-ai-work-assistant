@@ -10,8 +10,8 @@ from datetime import date, timedelta
 class Kind:
     label: str
     sections: tuple[tuple[str, str], ...]  # (key, title)
-    scope: str  # MULTI (one, several or all projects) | SINGLE (exactly one project) | MEETING (one meeting)
-    period: str  # week | month | none — default period when the user gives none
+    scope: str  # MULTI (one, several or all projects) | SINGLE (exactly one project) | MEETING (one meeting) | PERSONAL (one person, PHASE 8)
+    period: str  # day | week | month | none — default period when the user gives none
     needs_topic: bool = False
     si: bool = False  # SI-J: built from the SI records (requirements, change requests, deliverables, tests …)
 
@@ -41,12 +41,20 @@ KINDS: dict[str, Kind] = {
     "COMPLETION": Kind("완료 보고서", (("cp_overview", "프로젝트 개요"), ("cp_scope", "수행 범위 및 요구사항"), ("cp_schedule", "일정 실적"),
                                     ("cp_deliverables", "산출물"), ("cp_quality", "품질 (테스트·결함)"), ("cp_changes", "변경 이력"),
                                     ("cp_open", "잔여 이슈 및 인계 사항")), "SINGLE", "none", si=True),
+    # ---- role-based workspace PHASE 8: one person's own report (scope PERSONAL; achievements only from that person's records) ----
+    "DAILY_PERSONAL": Kind("일일 업무보고", (("p_done", "실적"), ("p_progress", "진행 중"), ("p_plan", "예정"), ("p_issues", "이슈 · 요청 사항")),
+                           "PERSONAL", "day"),
+    "WEEKLY_PERSONAL": Kind("주간 개인 업무보고", (("p_done", "실적"), ("p_progress", "진행 중"), ("p_plan", "다음 주 예정"), ("p_issues", "이슈 · 요청 사항")),
+                            "PERSONAL", "week"),
 }
 SI_KINDS = tuple(k for k, v in KINDS.items() if v.si)
+PERSONAL_KINDS = tuple(k for k, v in KINDS.items() if v.scope == "PERSONAL")
 
 
 def default_period(kind: str, today: date) -> tuple[date | None, date | None]:
     k = KINDS[kind].period
+    if k == "day":
+        return today, today
     if k == "week":
         monday = today - timedelta(days=today.weekday())
         return monday, monday + timedelta(days=6)

@@ -8,6 +8,8 @@ export interface DocumentFilters {
   status?: string;
   file_type?: string;
   q?: string;
+  category?: string;
+  verified?: string; // "true" | "false"
 }
 
 function qs(params: Record<string, string | undefined>): string {
@@ -22,6 +24,9 @@ export const listProjectDocuments = (projectId: string) => request<KnowledgeDocu
 export const getDocument = (id: string) => request<KnowledgeDocumentDetail>(`/api/knowledge-documents/${enc(id)}`);
 export const updateDocument = (id: string, body: KnowledgeDocumentUpdate) =>
   request<KnowledgeDocument>(`/api/knowledge-documents/${enc(id)}`, { method: "PATCH", json: body });
+/** PHASE 6: confirm as verified knowledge (PM / PL, not the uploader) or take it back. */
+export const verifyDocument = (id: string, verified: boolean) =>
+  request<KnowledgeDocument>(`/api/knowledge-documents/${enc(id)}/verify`, { method: "POST", json: { verified } });
 export const reindexDocument = (id: string) => request<KnowledgeDocument>(`/api/knowledge-documents/${enc(id)}/reindex`, { method: "POST" });
 export const deleteDocument = (id: string) => request<void>(`/api/knowledge-documents/${enc(id)}`, { method: "DELETE" });
 export const downloadUrl = (id: string) => `/api/knowledge-documents/${enc(id)}/download`;

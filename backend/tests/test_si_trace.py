@@ -191,6 +191,6 @@ def test_deleting_a_meeting_retires_its_links(client, db, g):
 def test_rules_endpoint_lists_types_and_pairs(client):
     body = client.get("/api/trace/rules").json()
     avail = {t["type"] for t in body["types"] if t["available"]}
-    assert avail == set(trace.OBJECT_TYPES) and len(body["types"]) == 11  # SI-I registered TEST_CASE, TEST_RESULT, DEFECT and len(body["relations"]) == 9
+    assert avail == set(trace.OBJECT_TYPES) and len(body["types"]) == 12  # SI-I: TEST_CASE, TEST_RESULT, DEFECT; role-based workspace PHASE 5: DOCUMENT and len(body["relations"]) == 9
     assert trace.allowed("TEST_CASE", "VALIDATES", "REQUIREMENT") and not trace.allowed("REQUIREMENT", "VALIDATES", "TEST_CASE")
     assert all(trace.allowed(t, "RELATED_TO", u) for t in trace.OBJECT_TYPES for u in trace.OBJECT_TYPES)

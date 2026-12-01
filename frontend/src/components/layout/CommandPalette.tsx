@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { applyTheme } from "@/components/layout/ThemeToggle";
 import { useCurrentProject } from "@/components/layout/ProjectContext";
+import { useWorkspace } from "@/components/layout/WorkspaceContext";
 import { ALL_NAV } from "@/components/layout/nav";
 import { Kbd, cn } from "@/components/ui";
 import { listMeetings } from "@/services/meetings";
@@ -13,8 +14,10 @@ import type { Meeting } from "@/types/meeting";
 
 // DESIGN.md §9.1 Command palette (⌘K / Ctrl+K): go to a screen, switch project, start a meeting, recent meetings,
 // theme. Search uses data the app already loads; nothing new is sent anywhere.
-export function CommandPalette({ open, onClose, isAdmin }: { open: boolean; onClose: () => void; isAdmin: boolean }) {
+export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
   const router = useRouter();
+  // every screen the user may open is here, also the ones the current workspace leaves out of the sidebar (decision D4)
+  const { isAdmin } = useWorkspace();
   const ref = useRef<HTMLDialogElement>(null);
   const { projects, setCurrent } = useCurrentProject();
   const [query, setQuery] = useState("");

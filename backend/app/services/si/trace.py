@@ -18,15 +18,16 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models import (
-    ActionItem, ChangeRequest, Defect, Deliverable, Meeting, MeetingRelation, ProjectDecision, ProjectIssue, Requirement, TaskMention, TestCase, TestResult,
+    ActionItem, ChangeRequest, Defect, Deliverable, KnowledgeDocument, Meeting, MeetingRelation, ProjectDecision, ProjectIssue, Requirement, TaskMention, TestCase, TestResult,
     TestRun, TraceabilityLink, WbsDependency, WbsItem, utcnow,
 )
 from app.services.si import SIError
 
-OBJECT_TYPES = ("REQUIREMENT", "CHANGE_REQUEST", "WBS", "TASK", "MEETING", "DECISION", "ISSUE", "DELIVERABLE", "TEST_CASE", "TEST_RESULT", "DEFECT")
+OBJECT_TYPES = ("REQUIREMENT", "CHANGE_REQUEST", "WBS", "TASK", "MEETING", "DECISION", "ISSUE", "DELIVERABLE", "TEST_CASE", "TEST_RESULT", "DEFECT", "DOCUMENT")
 RELATIONS = ("DERIVED_FROM", "IMPLEMENTS", "VALIDATES", "DEPENDS_ON", "RELATED_TO", "CHANGED_BY", "DISCUSSED_IN", "APPROVED_BY", "EVIDENCED_BY")
 TYPE_LABEL = {"REQUIREMENT": "요구사항", "CHANGE_REQUEST": "변경 요청", "WBS": "WBS", "TASK": "업무", "MEETING": "회의", "DECISION": "결정사항",
-              "ISSUE": "이슈", "DELIVERABLE": "산출물", "TEST_CASE": "테스트 케이스", "TEST_RESULT": "테스트 결과", "DEFECT": "결함"}
+              "ISSUE": "이슈", "DELIVERABLE": "산출물", "TEST_CASE": "테스트 케이스", "TEST_RESULT": "테스트 결과", "DEFECT": "결함",
+              "DOCUMENT": "문서"}  # DOCUMENT: a knowledge document of the project (role-based workspace PHASE 5)
 RELATION_LABEL = {"DERIVED_FROM": "도출", "IMPLEMENTS": "구현", "VALIDATES": "검증", "DEPENDS_ON": "의존", "RELATED_TO": "관련",
                   "CHANGED_BY": "변경", "DISCUSSED_IN": "논의", "APPROVED_BY": "승인", "EVIDENCED_BY": "근거"}
 
@@ -42,7 +43,7 @@ RULES: dict[str, list[tuple[frozenset[str], frozenset[str]]]] = {
     "CHANGED_BY": [(_S({"REQUIREMENT", "WBS", "DELIVERABLE", "TEST_CASE", "DECISION"}), _S({"CHANGE_REQUEST"}))],
     "DISCUSSED_IN": [(_ANY - {"MEETING"}, _S({"MEETING"}))],
     "APPROVED_BY": [(_S({"REQUIREMENT", "CHANGE_REQUEST", "DELIVERABLE"}), _S({"DECISION", "MEETING"}))],
-    "EVIDENCED_BY": [(_ANY, _S({"DELIVERABLE", "MEETING", "TEST_RESULT"}))],
+    "EVIDENCED_BY": [(_ANY, _S({"DELIVERABLE", "MEETING", "TEST_RESULT", "DOCUMENT"}))],
     "RELATED_TO": [(_ANY, _ANY)],
 }
 
@@ -136,10 +137,16 @@ def _defect(db: Session, oid: str) -> Obj | None:
     return Obj("DEFECT", d.id, d.project_id, _clip(f"{d.df_code} {d.title}")) if d is not None and d.deleted_at is None else None
 
 
+def _document(db: Session, oid: str) -> Obj | None:
+    """A knowledge document. One without a project (its project was deleted) belongs to no project and cannot be linked."""
+    d = db.get(KnowledgeDocument, oid)
+    return Obj("DOCUMENT", d.id, d.project_id, _clip(d.title), d.uploaded_at.astimezone().date().isoformat() if d.uploaded_at else None) if d else None
+
+
 RESOLVERS: dict[str, Callable[[Session, str], Obj | None]] = {"MEETING": _meeting, "TASK": _task, "DECISION": _decision, "ISSUE": _issue, "WBS": _wbs,
                                                               "REQUIREMENT": _requirement, "CHANGE_REQUEST": _change_request,
                                                               "DELIVERABLE": _deliverable, "TEST_CASE": _test_case, "TEST_RESULT": _test_result,
-                                                              "DEFECT": _defect}
+                                                              "DEFECT": _defect, "DOCUMENT": _document}
 # Kept in the objects themselves (action_items.wbs_item_id, wbs_dependencies, test_results.test_case_id, defects.found_in_result_id):
 # shown as derived links, never stored twice.
 MANAGED_ELSEWHERE = {("TASK", "IMPLEMENTS", "WBS"): "회의 업무와 WBS 작업의 연결은 WBS 화면에서 관리합니다.",
@@ -491,6 +498,9 @@ def objects(db: Session, project_id: str, type_: str, q: str | None = None, limi
     elif type_ == "DELIVERABLE":
         rows = [_deliverable(db, i) for i in db.scalars(select(Deliverable.id).where(Deliverable.project_id == project_id, Deliverable.deleted_at.is_(None))
                                                        .order_by(Deliverable.created_at))]
+    elif type_ == "DOCUMENT":
+        rows = [_document(db, i) for i in db.scalars(select(KnowledgeDocument.id).where(KnowledgeDocument.project_id == project_id)
+                                                    .order_by(KnowledgeDocument.uploaded_at.desc()))]
     else:
         raise SIError(f"아직 연결할 수 없는 유형입니다: {TYPE_LABEL.get(type_, type_)}", 422)
     out = [_obj_out(o) for o in rows if o is not None]

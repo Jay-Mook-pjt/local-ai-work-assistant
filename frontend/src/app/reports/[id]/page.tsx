@@ -11,7 +11,7 @@ import { formatDateTime } from "@/lib/format";
 import { ORIGIN_LABEL, sameSections } from "@/lib/report";
 import { NotFoundError } from "@/services/api";
 import { deleteReport, editReport, exportUrl, finalizeReport, getReport, listVersions, regenerateReport, reopenReport, restoreVersion } from "@/services/reports";
-import type { ReportSection, ReportTable } from "@/types/report";
+import { isPersonal, type ReportSection, type ReportTable } from "@/types/report";
 
 type Confirm = null | "regenerate" | "finalize" | "reopen" | "delete" | { restore: number };
 
@@ -78,6 +78,11 @@ function ReportView() {
   const v = data.version;
   const isOld = viewing !== null && viewing !== data.current_version;
   const final = data.status === "FINAL";
+  // PHASE 8: only the actions this user may take; a personal report is "submitted" rather than "finalized"
+  const personal = isPersonal(data.kind);
+  const canEdit = data.can_edit !== false;
+  const canFinal = data.can_finalize !== false;
+  const mine = personal && canFinal; // the author (a PM / PL reading a submitted one goes back to the report list)
   const act = async (fn: () => Promise<unknown>, after?: () => void) => {
     setBusy(true);
     setActionError(null);
@@ -110,8 +115,8 @@ function ReportView() {
     <>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <Link href="/reports" className="muted text-xs hover:text-primary">
-            ← 보고서 목록
+          <Link href={mine ? "/me/reports" : "/reports"} className="muted text-xs hover:text-primary">
+            {mine ? "← 내 업무보고" : "← 보고서 목록"}
           </Link>
           <h1 className="mt-1 text-xl font-semibold break-words">{data.title}</h1>
           <p className="muted mt-1 text-xs">
@@ -141,7 +146,7 @@ function ReportView() {
             </a>
             {isOld ? (
               <>
-                {!final && (
+                {!final && canEdit && (
                   <Button variant="secondary" onClick={() => setConfirm({ restore: v.version })}>
                     이 버전으로 되돌리기
                   </Button>
@@ -152,32 +157,48 @@ function ReportView() {
               </>
             ) : final ? (
               <>
-                <LinkButton href={`/emails?report=${id}`} icon="mail">
-                  메일로 보내기
-                </LinkButton>
-                <Button variant="secondary" onClick={() => setConfirm("reopen")}>
-                  확정 해제
-                </Button>
+                {!personal && (
+                  <LinkButton href={`/emails?report=${id}`} icon="mail">
+                    메일로 보내기
+                  </LinkButton>
+                )}
+                {canFinal && (
+                  <Button variant="secondary" onClick={() => setConfirm("reopen")}>
+                    {personal ? "제출 취소" : "확정 해제"}
+                  </Button>
+                )}
               </>
             ) : (
               <>
-                <Button variant="secondary" icon="edit" onClick={() => (setEditing(v.content.sections.map((s) => ({ ...s }))), setTitle(data.title))} disabled={data.generation === "PENDING"}>
-                  수정
-                </Button>
-                <Button variant="secondary" icon="refresh" onClick={() => setConfirm("regenerate")} disabled={data.generation === "PENDING"}>
-                  다시 생성
-                </Button>
-                <Button onClick={() => setConfirm("finalize")} disabled={data.generation === "PENDING"}>
-                  확정
-                </Button>
+                {canEdit && (
+                  <>
+                    <Button variant="secondary" icon="edit" onClick={() => (setEditing(v.content.sections.map((s) => ({ ...s }))), setTitle(data.title))} disabled={data.generation === "PENDING"}>
+                      수정
+                    </Button>
+                    <Button variant="secondary" icon="refresh" onClick={() => setConfirm("regenerate")} disabled={data.generation === "PENDING"}>
+                      다시 생성
+                    </Button>
+                  </>
+                )}
+                {canFinal && (
+                  <Button onClick={() => setConfirm("finalize")} disabled={data.generation === "PENDING"}>
+                    {personal ? "제출" : "확정"}
+                  </Button>
+                )}
               </>
             )}
-            <Button variant="ghost" icon="trash" onClick={() => setConfirm("delete")} aria-label="보고서 삭제" />
+            {canFinal && <Button variant="ghost" icon="trash" onClick={() => setConfirm("delete")} aria-label="보고서 삭제" />}
           </div>
         )}
       </div>
 
       {actionError && <Alert title="처리하지 못했습니다.">{actionError}</Alert>}
+      {personal && (
+        <p className="muted mb-3 text-xs">
+          {data.owner_name ? `${data.owner_name}의 업무보고입니다. ` : ""}실적은 작성자 본인의 기록(WBS · 결함 · 테스트 수행 · 회의 업무 상태 변경 · 업무 기록)만 근거로 하며, 근거가 없는 줄은 ‘근거 없음’으로 표시됩니다.
+          {final ? " 제출되어 프로젝트 PM · PL이 읽을 수 있습니다." : " 제출하기 전에는 작성자만 볼 수 있습니다."}
+        </p>
+      )}
       {data.generation === "PENDING" && (
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-primary/40 bg-primary-subtle px-4 py-3 text-sm text-primary">
           <Spinner className="h-4 w-4" /> 기록을 모아 초안을 작성하는 중입니다. 이 Mac의 로컬 AI로 보통 10~40초 걸리며, 회의 분석이 진행 중이면 그 뒤에 시작합니다.
@@ -191,7 +212,7 @@ function ReportView() {
             <Card>
               <div className="space-y-5">
                 {!isOld && v.origin !== "USER" && data.status === "DRAFT" && (
-                  <Alert tone="warning">AI가 기록으로 만든 초안입니다. [S#] 근거와 대조해 확인하고 필요하면 수정한 뒤 확정하세요.</Alert>
+                  <Alert tone="warning">AI가 기록으로 만든 초안입니다. [S#] 근거와 대조해 확인하고 필요하면 수정한 뒤 {personal ? "제출" : "확정"}하세요.</Alert>
                 )}
                 {!!v.notes?.length && (
                   <details className="rounded-lg bg-warning-subtle px-3 py-2 text-xs text-warning-text">
@@ -277,7 +298,7 @@ function ReportView() {
       <ConfirmDialog
         open={confirm !== null}
         title={
-          confirm === "regenerate" ? "AI 초안을 다시 만들까요?" : confirm === "finalize" ? "보고서를 확정할까요?" : confirm === "reopen" ? "확정을 해제할까요?" : confirm === "delete" ? "보고서를 삭제할까요?" : "이 버전으로 되돌릴까요?"
+          confirm === "regenerate" ? "AI 초안을 다시 만들까요?" : confirm === "finalize" ? (personal ? "업무보고를 제출할까요?" : "보고서를 확정할까요?") : confirm === "reopen" ? (personal ? "제출을 취소할까요?" : "확정을 해제할까요?") : confirm === "delete" ? "보고서를 삭제할까요?" : "이 버전으로 되돌릴까요?"
         }
         tone={confirm === "delete" ? "danger" : "primary"}
         confirmLabel={confirm === "delete" ? "삭제" : "확인"}
@@ -287,12 +308,15 @@ function ReportView() {
           if (confirm === "regenerate") void act(() => regenerateReport(id, true));
           else if (confirm === "finalize") void act(() => finalizeReport(id));
           else if (confirm === "reopen") void act(() => reopenReport(id));
-          else if (confirm === "delete") void act(() => deleteReport(id), () => router.push("/reports"));
+          else if (confirm === "delete") void act(() => deleteReport(id), () => router.push(mine ? "/me/reports" : "/reports"));
           else if (confirm) void act(() => restoreVersion(id, confirm.restore), () => setViewing(null));
         }}
       >
         {confirm === "regenerate" && "최신 기록으로 새 AI 초안을 만들어 새 버전으로 추가합니다. 지금까지의 버전(사용자 수정 포함)은 이력에 그대로 남습니다."}
-        {confirm === "finalize" && "확정하면 수정·다시 생성을 할 수 없습니다(확정 해제로 되돌릴 수 있습니다). 확정은 감사 로그에 기록됩니다."}
+        {confirm === "finalize" &&
+          (personal
+            ? "제출하면 프로젝트 PM · PL이 읽을 수 있고, 수정·다시 생성은 할 수 없습니다(제출 취소로 되돌릴 수 있습니다). 제출은 감사 로그에 기록됩니다."
+            : "확정하면 수정·다시 생성을 할 수 없습니다(확정 해제로 되돌릴 수 있습니다). 확정은 감사 로그에 기록됩니다.")}
         {confirm === "reopen" && "다시 초안 상태가 되어 수정할 수 있습니다. 감사 로그에 기록됩니다."}
         {confirm === "delete" && "모든 버전이 함께 삭제되며 되돌릴 수 없습니다. 회의록·업무 등 원본 기록에는 영향이 없습니다."}
         {typeof confirm === "object" && confirm && `v${confirm.restore}의 내용으로 새 버전을 만듭니다. 지금 버전은 이력에 남습니다.`}

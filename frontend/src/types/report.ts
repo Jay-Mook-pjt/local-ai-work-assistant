@@ -13,9 +13,12 @@ export interface ReportKindInfo {
   section_keys?: { key: string; title: string }[];
 }
 
+export type PersonalKind = "DAILY_PERSONAL" | "WEEKLY_PERSONAL"; // role-based workspace PHASE 8 (/me/reports)
+export const isPersonal = (kind: string): kind is PersonalKind => kind === "DAILY_PERSONAL" || kind === "WEEKLY_PERSONAL";
+
 export interface Report {
   id: string;
-  kind: ReportKind;
+  kind: ReportKind | PersonalKind;
   kind_label: string;
   title: string;
   project_id: string | null;
@@ -36,6 +39,11 @@ export interface Report {
   finalized_at: string | null;
   template_id?: string | null;
   template_name?: string | null;
+  /** PHASE 8: a personal report's owner, and what the signed-in user may do (the backend checks again) */
+  owner_user_id?: string | null;
+  owner_name?: string | null;
+  can_edit?: boolean;
+  can_finalize?: boolean;
 }
 
 export interface ReportSection {

@@ -29,6 +29,10 @@ export function sourceHref(link: SourceLink): string | null {
       return `/documents?doc=${encodeURIComponent(link.document_id)}&chunk=${encodeURIComponent(link.chunk_id)}`;
     case "project":
       return `/projects/${encodeURIComponent(link.project_id)}${link.tab && /^[a-z]+$/.test(link.tab) ? `?tab=${link.tab}` : ""}`;
+    case "report":
+      return /^[0-9a-f]{32}$/.test(link.report_id) ? `/reports/${link.report_id}` : null;
+    case "work":
+      return /^(WBS|TASK|DEFECT|TEST)$/.test(link.kind) ? `/me/tasks/${link.kind}/${encodeURIComponent(link.id)}` : null;
     default:
       return null;
   }
@@ -51,6 +55,17 @@ export const KIND_LABEL: Record<string, string> = {
   TEST: "테스트",
   DEFECT: "결함",
   WBS: "WBS",
+  // role-based workspace PHASE 5: a work item's AI panel
+  WORK: "이 업무",
+  TEST_CASE: "테스트 케이스",
+  TEST_RESULT: "테스트 결과",
+  TESTS: "테스트·결함",
+  WORK_LOG: "업무 기록",
+  TECH_ENV: "기술 환경", // PHASE 6
+  ACHIEVEMENT: "실적", // PHASE 8 personal report records
+  ONGOING: "진행 중",
+  PLAN: "예정",
+  PERSONAL_REPORT: "개인 업무보고",
 };
 
 /** Cited records first (in citation order), then the rest. */

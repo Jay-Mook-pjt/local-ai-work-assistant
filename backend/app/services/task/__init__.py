@@ -27,7 +27,7 @@ DISPLAY_STATUSES = ("TODO", "IN_PROGRESS", "BLOCKED", "COMPLETED", "CANCELLED")
 STORE = {"TODO": "PENDING", "IN_PROGRESS": "IN_PROGRESS", "BLOCKED": "ON_HOLD", "COMPLETED": "COMPLETED", "CANCELLED": "CANCELLED"}
 CLOSED = ("DONE", "COMPLETED", "CANCELLED")
 PRIORITIES = ("LOW", "MEDIUM", "HIGH", "URGENT")
-TRACKED = ("status", "assignee", "deadline", "due_date", "start_date", "priority", "blocked_reason", "task")
+TRACKED = ("status", "assignee", "deadline", "due_date", "start_date", "priority", "blocked_reason", "task", "assignee_user_id")
 
 
 def display_status(stored: str) -> str:

@@ -8,7 +8,7 @@ export type ReqPriority = "HIGH" | "MEDIUM" | "LOW";
 export type CrStatus = "DRAFT" | "SUBMITTED" | "ANALYZING" | "REVIEW" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "IMPLEMENTED";
 export type CrType = "SCOPE_ADD" | "SCOPE_CHANGE" | "SCOPE_REMOVE" | "SCHEDULE" | "TECHNICAL" | "OTHER";
 export type ImpactKind = "MODIFY" | "ADD" | "REMOVE" | "RETEST" | "RESCHEDULE" | "REVIEW";
-export type ObjType = "REQUIREMENT" | "CHANGE_REQUEST" | "WBS" | "TASK" | "MEETING" | "DECISION" | "ISSUE" | "DELIVERABLE" | "TEST_CASE" | "TEST_RESULT" | "DEFECT";
+export type ObjType = "REQUIREMENT" | "CHANGE_REQUEST" | "WBS" | "TASK" | "MEETING" | "DECISION" | "ISSUE" | "DELIVERABLE" | "TEST_CASE" | "TEST_RESULT" | "DEFECT" | "DOCUMENT";
 
 export interface HistoryRow {
   id: string;

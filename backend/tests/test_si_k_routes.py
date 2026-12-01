@@ -267,7 +267,7 @@ def test_outsider_is_refused_by_every_guarded_route(client, db, world):
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
 
 
-@pytest.mark.parametrize("role", ["MEMBER", "TESTER", "PL"])
+@pytest.mark.parametrize("role", ["MEMBER", "DEVELOPER", "TESTER", "PL"])
 def test_member_without_the_permission_gets_403(client, db, world, role):
     """Every changing route whose declared permission the role lacks answers 403 (the user sees the project, so not 404)."""
     c = user_client(db, f"r{role.lower()}")
@@ -283,7 +283,7 @@ def test_member_without_the_permission_gets_403(client, db, world, role):
             if res.status_code != 403:
                 bad.append((method, r.path, rule, res.status_code, res.text[:100]))
     assert bad == []
-    assert checked > {"MEMBER": 60, "TESTER": 50, "PL": 10}[role]
+    assert checked > {"MEMBER": 60, "DEVELOPER": 60, "TESTER": 50, "PL": 10}[role]
 
 
 def test_admin_routes_refuse_a_project_pm(client, db, world):

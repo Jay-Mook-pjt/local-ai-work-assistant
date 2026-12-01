@@ -48,6 +48,8 @@ _SECTION_KINDS = {
     "dl_summary": ("DELIVERABLE",), "dl_status": ("DELIVERABLE",), "dl_gaps": ("DELIVERABLE",), "dl_next": ("DELIVERABLE",),
     "cp_overview": ("PROJECT",), "cp_scope": ("REQUIREMENT",), "cp_schedule": ("WBS",), "cp_deliverables": ("DELIVERABLE",),
     "cp_quality": ("TEST", "DEFECT"), "cp_changes": ("CHANGE_REQUEST",), "cp_open": ("ISSUE", "DEFECT"),
+    # PHASE 8 personal reports: each section only from its own kind of record
+    "p_done": ("ACHIEVEMENT",), "p_progress": ("ONGOING",), "p_plan": ("PLAN",), "p_issues": ("ISSUE",),
 }
 CUSTOM_RECORDS_TEXT = "- (추가 섹션은 기록 목록으로 채우지 않습니다 — 직접 작성하세요.)"
 
@@ -108,6 +110,7 @@ def draft(db: Session, r: Report, *, today: date | None = None, chat: Callable[.
         by_key, origin, used_model = {}, "RECORDS", None
 
     refs = {s.ref for s in d.sources}
+    achievements = {s.ref for s in d.sources if s.kind == "ACHIEVEMENT"}
     texts = {s.ref: f"{s.text} {s.date or ''}" for s in d.sources} | {"_facts": " ".join(d.facts)}  # the report period is a known date
     sections, cited = [], set()
     for sec in secs:
@@ -119,7 +122,7 @@ def draft(db: Session, r: Report, *, today: date | None = None, chat: Callable[.
             notes.append(f"‘{title}’ 섹션을 AI가 쓰지 않았습니다.")
         else:
             c = verify.check(by_key[key], refs, texts)
-            body = c.text
+            body = achievements_only(c.text, achievements) if key == "p_done" else c.text
             cited |= set(c.used)
             notes += [f"[{title}] {n}" for n in c.notes]
         sections.append({"key": key, "title": title, "body": body})
@@ -127,6 +130,18 @@ def draft(db: Session, r: Report, *, today: date | None = None, chat: Callable[.
         cited = {s.ref for s in d.sources}
     src = [s.as_dict() | {"cited": s.ref in cited} for s in d.sources]
     return {"content": {"sections": sections, "tables": tables, "facts": d.facts}, "sources": src, "notes": notes, "origin": origin, "llm_model": used_model}
+
+
+def achievements_only(body: str, achievements: set[str]) -> str:
+    """PHASE 8: a line of the '실적' section must cite at least one [실적] record; otherwise it is marked as unbacked
+    (a plan or an item in progress is not an achievement)."""
+    out = []
+    for line in body.split("\n"):
+        refs = set(verify.REF.findall(line))
+        if line.strip() and not any(f"S{n}" in achievements for n in refs) and verify.UNBACKED.strip() not in line:
+            line = line.rstrip() + verify.UNBACKED
+        out.append(line)
+    return "\n".join(out)
 
 
 def run_job(ctx: background_jobs.Ctx) -> dict | None:

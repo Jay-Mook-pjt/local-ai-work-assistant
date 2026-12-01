@@ -1,4 +1,4 @@
-import { FILE_TYPES, type FileType, type TextStatus } from "@/types/knowledge";
+import { FILE_TYPES, type FileType, type KnowledgeCategory, type TextStatus } from "@/types/knowledge";
 
 export const MAX_DOCUMENT_MB = 50;
 export const ACCEPT = FILE_TYPES.map((t) => `.${t}`).join(",");
@@ -38,3 +38,14 @@ export function meetingHitHref(h: { meeting_id: string; source_type: string; tim
   if (h.source_type === "TRANSCRIPT" && /^\d{2}:\d{2}:\d{2}$/.test(h.timestamp)) return `${base}?ts=${h.timestamp}`;
   return base;
 }
+
+// Role-based workspace PHASE 6 — kinds of knowledge (backend services/knowledge/index.CATEGORIES)
+export const CATEGORY_LABEL: Record<KnowledgeCategory, string> = {
+  DEV_GUIDE: "개발 가이드",
+  API_SPEC: "API 명세",
+  DESIGN: "설계 문서",
+  INCIDENT: "장애 · 해결 사례",
+  OPERATION: "운영 매뉴얼",
+  OTHER: "기타",
+};
+export const CATEGORIES = Object.keys(CATEGORY_LABEL) as KnowledgeCategory[];

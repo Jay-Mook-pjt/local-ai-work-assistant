@@ -28,6 +28,11 @@ class KnowledgeDocumentOut(BaseModel):
     uploaded_by: str | None
     uploaded_at: datetime
     indexed_at: datetime | None
+    # role-based workspace PHASE 6
+    category: str | None = None
+    verified_by: str | None = None
+    verified_at: datetime | None = None
+    can_verify: bool = False  # knowledge.verify in the project and not the uploader
 
 
 class KnowledgeChunkOut(BaseModel):
@@ -48,6 +53,13 @@ class KnowledgeDocumentUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=255)
     project_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     meeting_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    category: Literal["DEV_GUIDE", "API_SPEC", "DESIGN", "INCIDENT", "OPERATION", "OTHER"] | None = None
+
+
+class VerifyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    verified: bool
 
 
 class SearchIn(BaseModel):

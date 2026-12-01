@@ -38,6 +38,10 @@ export interface Task {
   updated_at: string | null;
   possible_duplicates: { id: string; task: string; meeting_id: string; meeting_title: string; meeting_date: string }[];
   repeated_meetings?: number | null; // PI-4: talked about unfinished in this many meetings
+  /** role-based workspace PHASE 4: the account behind `assignee` — ACCOUNT linked by a PM/PL, NAME = unique member name match */
+  assignee_user_id?: string | null;
+  assignee_account?: string | null;
+  assignee_link?: "ACCOUNT" | "NAME" | null;
 }
 
 export interface TaskFilters {
@@ -57,7 +61,8 @@ export interface TaskUpdate {
   start_date?: string;
   priority?: Priority;
   blocked_reason?: string;
-  clear?: ("due_date" | "start_date" | "priority" | "blocked_reason")[];
+  assignee_user_id?: string;
+  clear?: ("due_date" | "start_date" | "priority" | "blocked_reason" | "assignee_user_id")[];
 }
 
 export interface TaskHistory {

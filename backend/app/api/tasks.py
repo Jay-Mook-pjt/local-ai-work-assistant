@@ -10,7 +10,7 @@ from app.core import access
 from app.core.security import actor, audit_request, current_user
 from app.intelligence import tracking
 from app.schemas.task import DecisionRow, IssueRow, TaskHistoryOut, TaskOut, TaskTimelineOut, TaskUpdate
-from app.services.task import queries
+from app.services.task import accounts, queries
 
 router = APIRouter(prefix="/api", tags=["tasks"])
 Id = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
@@ -25,12 +25,10 @@ def _vis(db, request: Request) -> access.Visible:
     return access.Visible(db, current_user(request))
 
 
-def _is_assignee(user, assignee: str | None) -> bool:
-    """The task's assignee is a name from the minutes; it is the user when it equals their display name or username."""
-    if user is None or not assignee:
-        return False
-    a = " ".join(assignee.split())
-    return a in {n for n in (user.display_name, user.username) if n}
+def _is_assignee(db, user, task) -> bool:
+    """The task's own assignee: the linked account, or (not linked) the name from the minutes matching the user —
+    role-based workspace PHASE 4 (services/task/accounts.py). Name equal to the user's own names also counts, as before."""
+    return accounts.is_assignee(task, user)
 
 
 def _task(db, request: Request, task_id: str, perm: str = "project.view"):
@@ -41,7 +39,7 @@ def _task(db, request: Request, task_id: str, perm: str = "project.view"):
     except queries.TaskError as exc:
         raise _err(exc) from exc
     user = current_user(request)
-    if perm == "task.edit" and _is_assignee(user, a.assignee) and access.can_on(db, user, "project.view", m.project_id, m.created_by):
+    if perm == "task.edit" and _is_assignee(db, user, a) and access.can_on(db, user, "project.view", m.project_id, m.created_by):
         return a, m
     access.require_on(db, request, perm, m.project_id, m.created_by, not_found="업무를 찾을 수 없습니다.", target=("action_item", a.id))
     return a, m
@@ -75,7 +73,10 @@ def task_assignees(db: DB, request: Request, project: ProjectFilter = None) -> l
 @access.policy("task.edit")
 def update_task(task_id: Id, body: TaskUpdate, db: DB, request: Request) -> TaskOut:
     """User change (status / assignee / dates / priority). Every change is kept in the task's history."""
-    _task(db, request, task_id, "task.edit")
+    a, m = _task(db, request, task_id, "task.edit")
+    if body.assignee_user_id is not None or "assignee_user_id" in body.clear:
+        # linking the account decides whose work it is: the PM / PL (task.edit), not the assignee themself
+        access.require_on(db, request, "task.edit", m.project_id, m.created_by, not_found="업무를 찾을 수 없습니다.", target=("action_item", a.id))
     try:
         out, changed = queries.update_task(db, task_id, body, by=actor(request))
     except queries.TaskError as exc:

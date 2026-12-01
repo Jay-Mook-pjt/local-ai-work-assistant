@@ -1,5 +1,5 @@
 import { request } from "@/services/api";
-import type { Report, ReportCreate, ReportDetail, ReportKindInfo, ReportSection, ReportTemplate, TemplateSection, VersionSummary } from "@/types/report";
+import type { PersonalKind, Report, ReportCreate, ReportDetail, ReportKindInfo, ReportSection, ReportTemplate, TemplateSection, VersionSummary } from "@/types/report";
 
 const enc = encodeURIComponent;
 
@@ -41,3 +41,8 @@ export function uploadTemplateForm(id: string, file: File) {
 }
 export const clearTemplateForm = (id: string) => request<ReportTemplate>(`/api/report-templates/${enc(id)}/docx`, { method: "DELETE" });
 export const templateFormUrl = (id: string) => `/api/report-templates/${enc(id)}/docx`;
+
+// Role-based workspace PHASE 8: my own work reports (opened, edited and submitted like any report at /reports/{id})
+export const listMyReports = () => request<Report[]>("/api/me/reports");
+export const createMyReport = (body: { kind: PersonalKind; project_id?: string | null; period_start?: string; period_end?: string }) =>
+  request<Report>("/api/me/reports", { method: "POST", json: body });

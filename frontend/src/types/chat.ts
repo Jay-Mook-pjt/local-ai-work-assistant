@@ -5,6 +5,9 @@ export interface ChatSession {
   title: string;
   created_at: string;
   updated_at: string;
+  /** Role-based workspace PHASE 5: a conversation started from a work item's AI panel */
+  context_type?: "WBS" | "TASK" | "DEFECT" | "TEST" | null;
+  context_id?: string | null;
 }
 
 export type SourceLink =
@@ -12,6 +15,8 @@ export type SourceLink =
   | { type: "task"; task_id: string; meeting_id: string }
   | { type: "document"; document_id: string; chunk_id: string }
   | { type: "project"; project_id: string; tab?: string }
+  | { type: "work"; kind: "WBS" | "TASK" | "DEFECT" | "TEST"; id: string }
+  | { type: "report"; report_id: string }
   | Record<string, never>;
 
 export interface ChatSource {

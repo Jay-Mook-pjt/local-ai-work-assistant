@@ -90,7 +90,8 @@ def test_member_role_can_view_but_not_manage(client, db, proj):
     acc = c.get("/api/me/access", params={"project_id": proj["id"]}).json()
     assert acc["system_role"] == "MEMBER" and acc["project_role"] == "MEMBER" and acc["permissions"] == [
         "project.view", "link.create", "wbs.progress", "cr.create", "deliv.upload", "test.record",
-        "meeting.create", "meeting.edit", "doc.upload", "mail.send", "briefing.create"]  # SI-K additions
+        "meeting.create", "meeting.edit", "doc.upload", "mail.send", "briefing.create",  # SI-K additions
+        "ai.context", "worklog.write", "myreport.create"]  # role-based workspace PHASE 1
 
 
 def test_project_pm_without_system_admin_can_manage(client, db, proj):

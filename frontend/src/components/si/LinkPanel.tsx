@@ -10,7 +10,7 @@ import type { ObjType } from "@/types/req";
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Traceability links of one object (stored + derived), with a small form to add one. The full graph view is SI-G. */
-export function LinkPanel({ projectId, type, id, canCreate }: { projectId: string; type: ObjType; id: string; canCreate: boolean }) {
+export function LinkPanel({ projectId, type, id, canCreate, onChanged }: { projectId: string; type: ObjType; id: string; canCreate: boolean; onChanged?: () => void }) {
   const [tick, setTick] = useState(0);
   const links = useAsync(() => linksOf(projectId, type, id), [projectId, type, id, tick]);
   const rules = useAsync(() => traceRules(), []);
@@ -28,6 +28,7 @@ export function LinkPanel({ projectId, type, id, canCreate }: { projectId: strin
     try {
       await fn();
       setTick((n) => n + 1);
+      onChanged?.();
       return true;
     } catch (e) {
       setError(errText(e));

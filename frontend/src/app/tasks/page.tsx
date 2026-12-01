@@ -26,13 +26,15 @@ import {
 import { useAsync } from "@/hooks/useAsync";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { DISPLAY_STATUS_LABEL, HISTORY_FIELD_LABEL, HISTORY_SOURCE_LABEL, MENTION_KIND_LABEL, PRIORITY_LABEL, historyValue } from "@/lib/task";
+import { getAccess, listMembers } from "@/services/si";
 import { listAssignees, listTasks, taskHistory, taskTimeline, updateTask } from "@/services/tasks";
+import type { Member } from "@/types/si";
 import { DISPLAY_STATUSES, PRIORITIES, type DisplayStatus, type Priority, type Task, type TaskFilters, type TaskUpdate } from "@/types/task";
 
 // PHASE 5: a read-only table; a row opens the side sheet where the task is edited (same API, PUT /api/tasks/{id}).
 const STATUS_TONE: Record<DisplayStatus, Tone> = { TODO: "neutral", IN_PROGRESS: "info", BLOCKED: "warning", COMPLETED: "success", CANCELLED: "outline" };
 
-function History({ id }: { id: string }) {
+function History({ id, names = {} }: { id: string; names?: Record<string, string> }) {
   const { data, error } = useAsync(() => taskHistory(id), [id]);
   if (error) return <p className="text-caption text-danger-text">{error.message}</p>;
   if (!data) return <Loading label="이력 불러오는 중…" />;
@@ -42,7 +44,7 @@ function History({ id }: { id: string }) {
       {data.map((h) => (
         <li key={h.id}>
           <span className="tabular text-muted-foreground">{formatDateTime(h.created_at)}</span> · {HISTORY_FIELD_LABEL[h.field] ?? h.field}{" "}
-          <span className="line-through opacity-70">{historyValue(h.field, h.old_value)}</span> → <b>{historyValue(h.field, h.new_value)}</b>{" "}
+          <span className="line-through opacity-70">{accountOr(h.field, h.old_value, names)}</span> → <b>{accountOr(h.field, h.new_value, names)}</b>{" "}
           <span className="text-muted-foreground">
             ({h.changed_by}, {HISTORY_SOURCE_LABEL[h.source] ?? h.source})
           </span>
@@ -50,6 +52,42 @@ function History({ id }: { id: string }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+const accountOr = (field: string, v: string | null, names: Record<string, string>) =>
+  field === "assignee_user_id" ? (v ? (names[v] ?? "다른 계정") : "연결 안 됨") : historyValue(field, v);
+
+/** Role-based workspace PHASE 4: which account the task belongs to. PM / PL (task.edit) link a project member; otherwise
+ *  the name from the minutes counts when it matches exactly one member ("이름 기준"). */
+function AccountField({ t, busy, save, members, canLink }: { t: Task; busy: boolean; save: (b: TaskUpdate, what: string) => Promise<void>; members: Member[] | null; canLink: boolean }) {
+  const state =
+    t.assignee_link === "ACCOUNT" ? `${t.assignee_account} · 계정 연결됨` : t.assignee_link === "NAME" ? `${t.assignee_account} · 이름 기준` : t.project ? "연결된 계정 없음" : "프로젝트 없는 업무";
+  return (
+    <FormField
+      id="ts-account"
+      label="담당 계정"
+      className="sm:col-span-2"
+      hint={canLink ? "내 업무 · 대시보드는 이 계정 기준입니다. 이름 기준은 프로젝트 구성원 한 명과 이름이 같을 때만 적용됩니다." : state}
+    >
+      {canLink && members ? (
+        <NativeSelect
+          id="ts-account"
+          value={t.assignee_link === "ACCOUNT" ? (t.assignee_user_id ?? "") : ""}
+          disabled={busy}
+          onChange={(e) => void save(e.target.value ? { assignee_user_id: e.target.value } : { clear: ["assignee_user_id"] }, "담당 계정")}
+        >
+          <option value="">{t.assignee_link === "NAME" ? `연결 안 함 (이름 기준: ${t.assignee_account})` : "연결 안 함"}</option>
+          {members.map((m) => (
+            <option key={m.user_id} value={m.user_id}>
+              {m.display_name ?? m.username ?? ""} · {m.role_label}
+            </option>
+          ))}
+        </NativeSelect>
+      ) : (
+        <p className="text-body">{state}</p>
+      )}
+    </FormField>
   );
 }
 
@@ -121,6 +159,11 @@ function TaskSheet({ t, onClose, onSaved }: { t: Task | null; onClose: () => voi
     setAssignee(t.assignee);
     setReason(t.blocked_reason ?? "");
   }
+  const pid = t?.project?.id ?? null;
+  const access = useAsync(() => (pid ? getAccess(pid) : Promise.resolve(null)), [pid]);
+  const canLink = !!access.data?.permissions?.includes("task.edit");
+  const members = useAsync(() => (pid && canLink ? listMembers(pid) : Promise.resolve(null)), [pid, canLink]);
+  const names: Record<string, string> = Object.fromEntries((members.data ?? []).map((m) => [m.user_id, m.display_name ?? m.username ?? ""]));
   const save = async (body: TaskUpdate, what: string) => {
     if (!t) return;
     setBusy(true);
@@ -191,6 +234,7 @@ function TaskSheet({ t, onClose, onSaved }: { t: Task | null; onClose: () => voi
                 </Button>
               </div>
             </FormField>
+            <AccountField t={t} busy={busy} save={save} members={members.data ?? null} canLink={canLink} />
             {t.display_status === "BLOCKED" && (
               <FormField id="ts-reason" label="보류 사유" className="sm:col-span-2">
                 <div className="flex gap-2">
@@ -234,7 +278,7 @@ function TaskSheet({ t, onClose, onSaved }: { t: Task | null; onClose: () => voi
 
           <div>
             <p className="mb-1.5 text-small font-medium">변경 이력</p>
-            <History key={rev} id={t.id} />
+            <History key={rev} id={t.id} names={names} />
           </div>
           <div>
             <p className="mb-1.5 text-small font-medium">회의별 흐름</p>

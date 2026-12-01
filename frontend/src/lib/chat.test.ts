@@ -28,6 +28,8 @@ describe("sourceHref", () => {
     expect(sourceHref({ type: "task", task_id: "t", meeting_id: "m2" })).toBe("/meetings/m2");
     expect(sourceHref({ type: "document", document_id: "d", chunk_id: "c" })).toBe("/documents?doc=d&chunk=c");
     expect(sourceHref({ type: "project", project_id: "p" })).toBe("/projects/p");
+    expect(sourceHref({ type: "work", kind: "WBS", id: "w1" })).toBe("/me/tasks/WBS/w1");
+    expect(sourceHref({ type: "work", kind: "NOPE" as "WBS", id: "w1" })).toBeNull();
     expect(sourceHref({})).toBeNull();
   });
 });

@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 const ROOT = new URL("../src/", import.meta.url).pathname;
-const STRICT = ["components/ui/", "components/layout/", "app/design-system/", "app/page.tsx", "app/projects/page.tsx", "app/tasks/page.tsx", "app/meetings/page.tsx", "components/common/Icon.tsx"];
+const STRICT = ["components/ui/", "components/layout/", "components/workspace/", "app/design-system/", "app/page.tsx", "app/projects/page.tsx", "app/tasks/page.tsx", "app/meetings/page.tsx", "components/common/Icon.tsx"];
 const PALETTE = /\b(?:bg|text|border|ring|outline|from|to|via|divide|fill|stroke|decoration|placeholder|caret|accent|shadow)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/g;
 const DARK = /\bdark:[\w[\]/.:-]+/g;
 const HEX = /#[0-9a-fA-F]{6}\b/g;

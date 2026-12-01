@@ -28,6 +28,8 @@ PROMPT_VERSIONS = {
     "risk_summary": "v1",
     "change_impact": "v1",  # SI-H
     "meeting_candidates": "v1",  # SI-H
+    "work_assist": "v1",  # role-based workspace PHASE 5: a work item's AI panel (suggestions in their own field)
+    "dev_assist": "v1",  # role-based workspace PHASE 6: development support (code draft / review / error log / test cases)
 }
 
 

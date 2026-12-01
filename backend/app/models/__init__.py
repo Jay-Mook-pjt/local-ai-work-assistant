@@ -192,6 +192,9 @@ class ActionItem(Base):
     edited_by_user: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     # SI-D: the WBS work package this meeting task belongs to (shown in the WBS; does not change its progress)
     wbs_item_id: Mapped[str | None] = mapped_column(ForeignKey("wbs_items.id", ondelete="SET NULL"), nullable=True, index=True)
+    # Role-based workspace PHASE 4: the account this task is assigned to, chosen by a PM / PL (`assignee` keeps the name from
+    # the minutes). NULL = not linked; then services/task/accounts.py matches the name to exactly one project member.
+    assignee_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
 
 
 class ActionItemHistory(Base):
@@ -413,6 +416,10 @@ class KnowledgeDocument(Base):
     uploaded_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     uploaded_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
     indexed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Role-based workspace PHASE 6: kind of knowledge, and "verified knowledge" confirmed by a PM / PL other than the uploader
+    category: Mapped[str | None] = mapped_column(String(20), nullable=True)  # DEV_GUIDE | API_SPEC | DESIGN | INCIDENT | OPERATION | OTHER
+    verified_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
 
 class KnowledgeChunk(Base):
@@ -577,6 +584,10 @@ class ChatSession(Base):
     title: Mapped[str] = mapped_column(String(200), default="새 대화")
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    # Role-based workspace PHASE 5: a conversation opened from a work item's AI panel (WBS | TASK | DEFECT | TEST + id).
+    # Its answers always include that item and its confirmed links, re-read (and re-checked) at answer time.
+    context_type: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    context_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
 
 class ChatMessage(Base):
@@ -630,6 +641,9 @@ class Report(Base):
     finalized_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     # SI-J: the template the report was made with (NULL = the kind's built-in sections)
     template_id: Mapped[str | None] = mapped_column(ForeignKey("report_templates.id", ondelete="SET NULL"), nullable=True)
+    # Role-based workspace PHASE 8: a personal work report (DAILY_PERSONAL / WEEKLY_PERSONAL) belongs to this user. Only the owner
+    # writes it; once submitted (FINAL) the PM / PL of its project can read it and quote it in their reports.
+    owner_user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
 
 
 class ReportVersion(Base):
@@ -905,3 +919,44 @@ from app.models.si import (  # noqa: E402, F401  (SI-C/D/E/F/I)
     ChangeImpact, ChangeRequest, Defect, Deliverable, DeliverableType, DeliverableVersion, EntityHistory, Organization, ProjectMember, ProjectPhase,
     ReportTemplate, Requirement, RequirementVersion, TestCase, TestResult, TestRun, TraceabilityLink, WbsDependency, WbsItem,
 )
+
+
+class WorkLog(Base):
+    """Role-based workspace PHASE 5: comments, work records and code reference paths on a work item
+    (object_type WBS | TASK | DEFECT | TEST). Written by people only; removing one marks it deleted (author)."""
+
+    __tablename__ = "work_logs"
+    __table_args__ = (Index("ix_work_logs_object", "object_type", "object_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=new_id)
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True)
+    object_type: Mapped[str] = mapped_column(String(10))
+    object_id: Mapped[str] = mapped_column(String(32))
+    user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    author: Mapped[str] = mapped_column(String(100))  # display name at the time of writing
+    kind: Mapped[str] = mapped_column(String(10))  # COMMENT | WORK | CODE_REF
+    body: Mapped[str] = mapped_column(Text, default="")
+    ref_path: Mapped[str | None] = mapped_column(String(300), nullable=True)  # a path in the user's code, shown as text only
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow, index=True)
+    deleted_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+
+
+class ProjectTechEnv(Base):
+    """Role-based workspace PHASE 6: the project's technical environment, given to the AI as context (one row per project).
+    Edited by PM / PL (techenv.edit); every field is optional."""
+
+    __tablename__ = "project_tech_env"
+
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    language: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    version: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    framework: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    runtime: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    database: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    os: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    platform: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    network: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    conventions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    approved_libraries: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)

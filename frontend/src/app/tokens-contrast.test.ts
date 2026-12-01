@@ -32,6 +32,11 @@ const PAIRS: [string, string][] = [
   ["primary", "surface"],
   ["primary", "primary-subtle"],
   ["primary-foreground", "primary"],
+  // role-based workspace PHASE 5–8: text on tinted panels (AI suggestion, question bubble / current case, defect form)
+  ["foreground", "ai-subtle"],
+  ["foreground", "primary-subtle"],
+  ["foreground", "danger-subtle"],
+  ["muted-foreground", "danger-subtle"],
   ["danger-foreground", "danger"],
   ...["success", "warning", "danger", "info", "ai", "neutral"].flatMap((k): [string, string][] => [
     [`${k}-text`, `${k}-subtle`],

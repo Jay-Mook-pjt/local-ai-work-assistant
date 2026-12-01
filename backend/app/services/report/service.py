@@ -104,6 +104,35 @@ def create(db: Session, *, kind: str, by: str, project_id: str | None = None, pr
     return r
 
 
+def create_personal(db: Session, *, kind: str, user, project_ids: list[str], period_start: date | None = None, period_end: date | None = None,
+                    today: date | None = None) -> Report:
+    """PHASE 8: a personal report over the given projects (already checked by the caller: myreport.create in each)."""
+    k = KINDS.get(kind)
+    if k is None or k.scope != "PERSONAL":
+        raise ReportError("알 수 없는 개인 보고서 종류입니다.", 422)
+    if not project_ids:
+        raise ReportError("보고할 프로젝트가 없습니다. 프로젝트 구성원으로 등록되어야 합니다.", 422)
+    today = today or date.today()
+    if period_start and period_end and period_start > period_end:
+        raise ReportError("시작일이 종료일보다 늦습니다.", 422)
+    if not period_start and not period_end:
+        period_start, period_end = default_period(kind, today)
+    period_start, period_end = period_start or period_end, period_end or period_start
+    if (period_end - period_start).days > 31:
+        raise ReportError("개인 업무보고의 기간은 31일 이내로 정하세요.", 422)
+    name = user.display_name or user.username
+    names = [p.name for p in db.scalars(select(Project).where(Project.id.in_(project_ids)).order_by(Project.name))]
+    scope = names[0] if len(names) == 1 else f"{names[0]} 외 {len(names) - 1}개"
+    when = str(period_start) if period_start == period_end else f"{period_start} ~ {period_end}"
+    r = Report(kind=kind, title=f"{k.label} — {name} · {scope} ({when})"[:300], project_id=project_ids[0] if len(project_ids) == 1 else None,
+               project_ids=project_ids if len(project_ids) > 1 else None, assignee=name[:200], period_start=period_start, period_end=period_end,
+               created_by=user.username, owner_user_id=user.id)
+    db.add(r)
+    db.commit()
+    _enqueue(db, r, user.username)
+    return r
+
+
 def _editable(r: Report) -> None:
     if r.status == "FINAL":
         raise ReportError("확정된 보고서는 수정할 수 없습니다. 확정을 해제한 뒤 수정하세요.", 409)
@@ -183,10 +212,30 @@ def scope_of(db: Session, r: Report) -> tuple[list[str] | None, str | None]:
     return None, r.created_by
 
 
+PERSONAL_PERM = {"report.create": "myreport.create", "report.finalize": "myreport.create"}
+
+
+def _personal_allowed(db: Session, user, r: Report, perm: str) -> bool:
+    """PHASE 8: the owner works on it (myreport.create, and still sees every project it covers). Anyone else only reads a
+    SUBMITTED (FINAL) one, and only as PM / PL (report.create) of every project it covers — never edits it."""
+    from app.core import access  # noqa: PLC0415
+
+    pids, _ = scope_of(db, r)
+    pids = pids or []
+    if user is not None and user.id == r.owner_user_id:
+        need = PERSONAL_PERM.get(perm, perm)
+        return bool(pids) and all(access.can(db, user, need, p) for p in pids)
+    if perm != "project.view" or r.status != "FINAL" or not pids:
+        return False
+    return access.is_admin(user) or all(access.can(db, user, "report.create", p) for p in pids)
+
+
 def allowed(db: Session, user, r: Report, perm: str) -> bool:
     """The permission in EVERY project the report covers (so it never shows another project's records)."""
     from app.core import access  # noqa: PLC0415
 
+    if r.owner_user_id is not None or KINDS[r.kind].scope == "PERSONAL":
+        return _personal_allowed(db, user, r, perm)
     if access.is_admin(user):
         return True
     pids, owner = scope_of(db, r)
@@ -209,6 +258,6 @@ def listing(db: Session, *, project: str | None = None, kind: str | None = None,
         rows = [r for r in rows if r.project_id is None]
     elif project:  # its own reports + multi-project reports that list it
         rows = [r for r in rows if r.project_id == project or project in (r.project_ids or [])]
-    if visible is not None and not visible.all:
-        rows = [r for r in rows if allowed(db, visible.user, r, "project.view")]
+    if visible is not None:  # PHASE 8: a personal report follows its own rules, also for an ADMIN
+        rows = [r for r in rows if (visible.all and r.owner_user_id is None) or allowed(db, visible.user, r, "project.view")]
     return rows

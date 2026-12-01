@@ -19,6 +19,7 @@ export const HISTORY_FIELD_LABEL: Record<string, string> = {
   priority: "우선순위",
   blocked_reason: "보류 사유",
   task: "업무 내용",
+  assignee_user_id: "담당 계정",
 };
 
 export const HISTORY_SOURCE_LABEL: Record<string, string> = {

@@ -1,5 +1,6 @@
 "use client";
 
+import { KnowledgeBadges } from "@/components/knowledge/KnowledgeClass";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { Icon } from "@/components/common/Icon";
@@ -452,6 +453,7 @@ export function DocumentTable({
               >
                 {d.title}
               </button>
+              <KnowledgeBadges d={d} />
               <p className="muted mt-0.5 text-xs break-words">
                 {showProject && (
                   <span className="mr-1">

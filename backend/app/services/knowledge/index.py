@@ -233,9 +233,17 @@ def get(db: Session, doc_id: str) -> KnowledgeDocument:
     return doc
 
 
+CATEGORIES = {"DEV_GUIDE": "개발 가이드", "API_SPEC": "API 명세", "DESIGN": "설계 문서", "INCIDENT": "장애 · 해결 사례", "OPERATION": "운영 매뉴얼",
+              "OTHER": "기타"}  # role-based workspace PHASE 6
+
+
 def update_document(db: Session, doc: KnowledgeDocument, *, title: str | None = None, project_id: str | None = None, meeting_id: str | None = None,
-           fields: set[str]) -> KnowledgeDocument:
-    """Rename / move to another project / link a meeting. Moving re-scopes every chunk at once."""
+           fields: set[str], category: str | None = None) -> KnowledgeDocument:
+    """Rename / move to another project / link a meeting / set the kind (PHASE 6). Moving re-scopes every chunk at once."""
+    if "category" in fields:
+        if category is not None and category not in CATEGORIES:
+            raise KnowledgeError("알 수 없는 문서 종류입니다.", 422)
+        doc.category = category
     if "title" in fields:
         t = (title or "").strip()
         if not t:
@@ -251,12 +259,26 @@ def update_document(db: Session, doc: KnowledgeDocument, *, title: str | None = 
             raise KnowledgeError("옮길 프로젝트에 같은 파일이 이미 있습니다.", 409)
         doc.project_id = project_id
         doc.meeting_id = None  # a meeting link never crosses projects
+        doc.verified_by, doc.verified_at = None, None  # PHASE 6: "verified" was confirmed for the old project only
         db.execute(update(KnowledgeChunk).where(KnowledgeChunk.document_id == doc.id).values(project_id=project_id))
         db.execute(text("UPDATE chunks_fts SET project_id = :p WHERE source_kind = 'KNOWLEDGE' AND chunk_id IN "
                         "(SELECT id FROM knowledge_chunks WHERE document_id = :d)"), {"p": project_id, "d": doc.id})
     if "meeting_id" in fields:
         _check_meeting(db, meeting_id, doc.project_id)
         doc.meeting_id = meeting_id or None
+    db.commit()
+    return doc
+
+
+def set_verified(db: Session, doc: KnowledgeDocument, *, verified: bool, by: str) -> KnowledgeDocument:
+    """PHASE 6: confirm a document as verified knowledge (or take it back). A person decides — never the AI, and never the
+    person who uploaded it (checked by the caller, which also checks knowledge.verify)."""
+    if doc.project_id is None:
+        raise KnowledgeError("프로젝트에 속한 문서만 검증할 수 있습니다.", 422)
+    if verified:
+        doc.verified_by, doc.verified_at = by, utcnow()
+    else:
+        doc.verified_by, doc.verified_at = None, None
     db.commit()
     return doc
 

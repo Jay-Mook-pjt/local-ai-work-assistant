@@ -22,6 +22,7 @@ from app.schemas.knowledge import (
     MeetingSearchHitOut,
     SearchIn,
     SearchOut,
+    VerifyIn,
 )
 from app.services import storage
 from app.services.knowledge import KnowledgeError
@@ -36,8 +37,10 @@ def _err(exc: KnowledgeError) -> HTTPException:
     return HTTPException(exc.status_code, str(exc))
 
 
-def _out(db: DB, docs: list[KnowledgeDocument], model=KnowledgeDocumentOut) -> list:
+def _out(db: DB, docs: list[KnowledgeDocument], model=KnowledgeDocumentOut, request: Request | None = None) -> list:
+    user = current_user(request) if request is not None else None
     pids = {d.project_id for d in docs if d.project_id}
+    may_verify = {pid: access.can(db, user, "knowledge.verify", pid) for pid in pids} if user is not None else {}
     mids = {d.meeting_id for d in docs if d.meeting_id}
     pnames = dict(db.execute(select(Project.id, Project.name).where(Project.id.in_(pids))).all()) if pids else {}
     mtitles = dict(db.execute(select(Meeting.id, Meeting.title).where(Meeting.id.in_(mids))).all()) if mids else {}
@@ -46,6 +49,7 @@ def _out(db: DB, docs: list[KnowledgeDocument], model=KnowledgeDocumentOut) -> l
         o = model.model_validate(d)
         o.project_name = pnames.get(d.project_id)
         o.meeting_title = mtitles.get(d.meeting_id)
+        o.can_verify = bool(d.project_id and may_verify.get(d.project_id) and d.uploaded_by != user.username)
         out.append(o)
     return out
 
@@ -116,6 +120,8 @@ def all_documents(
     status_: Annotated[str | None, Query(alias="status", pattern=r"^(PENDING|EXTRACTED|NO_TEXT|FAILED)$")] = None,
     file_type: Annotated[str | None, Query(pattern=r"^(pdf|docx|xlsx|pptx|txt|md)$")] = None,
     q: Annotated[str | None, Query(max_length=200)] = None,
+    category: Annotated[str | None, Query(pattern=r"^(DEV_GUIDE|API_SPEC|DESIGN|INCIDENT|OPERATION|OTHER|none)$")] = None,
+    verified: bool | None = None,
 ) -> list[KnowledgeDocumentOut]:
     stmt = select(KnowledgeDocument).order_by(KnowledgeDocument.uploaded_at.desc())
     if project == "none":
@@ -126,18 +132,22 @@ def all_documents(
         stmt = stmt.where(KnowledgeDocument.text_status == status_)
     if file_type:
         stmt = stmt.where(KnowledgeDocument.file_type == file_type)
+    if category:  # PHASE 6
+        stmt = stmt.where(KnowledgeDocument.category.is_(None) if category == "none" else KnowledgeDocument.category == category)
+    if verified is not None:
+        stmt = stmt.where(KnowledgeDocument.verified_at.is_not(None) if verified else KnowledgeDocument.verified_at.is_(None))
     if q and q.strip():
         like = "%" + q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
         stmt = stmt.where(KnowledgeDocument.title.ilike(like, escape="\\") | KnowledgeDocument.original_filename.ilike(like, escape="\\"))
     stmt = access.where(stmt, access.Visible(db, current_user(request)).owned_clause(KnowledgeDocument.project_id, KnowledgeDocument.uploaded_by))
-    return _out(db, list(db.scalars(stmt.limit(500))))
+    return _out(db, list(db.scalars(stmt.limit(500))), request=request)
 
 
 @router.get("/knowledge-documents/{doc_id}", response_model=KnowledgeDocumentDetail)
 @access.policy("project.view")
 def document_detail(doc_id: Id, db: DB, request: Request) -> KnowledgeDocumentDetail:
     doc = _load(db, doc_id, request)
-    out = _out(db, [doc], KnowledgeDocumentDetail)[0]
+    out = _out(db, [doc], KnowledgeDocumentDetail, request=request)[0]
     chunks = db.scalars(select(KnowledgeChunk).where(KnowledgeChunk.document_id == doc.id).order_by(KnowledgeChunk.position))
     out.chunks = [KnowledgeChunkOut(id=c.id, position=c.position, location=c.location or {}, location_label=ksearch.location_label(c.location), text=c.text)
                   for c in chunks]
@@ -154,17 +164,36 @@ def update_document(doc_id: Id, body: KnowledgeDocumentUpdate, db: DB, request: 
         raise HTTPException(409, "테스트 결과의 증적으로 쓰이는 문서는 다른 프로젝트로 옮길 수 없습니다.")
     if "project_id" in body.model_fields_set and body.project_id and body.project_id != doc.project_id and db.get(Project, body.project_id) is not None:
         access.require(db, request, "doc.upload", body.project_id)  # SI-K: moving it in = uploading it there
-    before = {"title": doc.title, "project_id": doc.project_id, "meeting_id": doc.meeting_id}
+    before = {"title": doc.title, "project_id": doc.project_id, "meeting_id": doc.meeting_id, "category": doc.category}
     try:
-        kindex.update_document(db, doc, title=body.title, project_id=body.project_id, meeting_id=body.meeting_id, fields=body.model_fields_set)
+        kindex.update_document(db, doc, title=body.title, project_id=body.project_id, meeting_id=body.meeting_id, fields=body.model_fields_set,
+                               category=body.category)
     except KnowledgeError as exc:
         db.rollback()
         raise _err(exc) from exc
-    after = {"title": doc.title, "project_id": doc.project_id, "meeting_id": doc.meeting_id}
+    after = {"title": doc.title, "project_id": doc.project_id, "meeting_id": doc.meeting_id, "category": doc.category}
     changed = {k: [before[k], after[k]] for k in before if before[k] != after[k]}
     if changed:
         audit_request(db, request, "DOCUMENT_UPDATE", target_type="knowledge_document", target_id=doc.id, project_id=doc.project_id, detail=changed)
-    return _out(db, [doc])[0]
+    return _out(db, [doc], request=request)[0]
+
+
+@router.post("/knowledge-documents/{doc_id}/verify", response_model=KnowledgeDocumentOut)
+@access.policy("knowledge.verify")
+def verify_document(doc_id: Id, body: VerifyIn, db: DB, request: Request) -> KnowledgeDocumentOut:
+    """PHASE 6: confirm a document (e.g. a solved incident) as verified knowledge, or take that back. PM / PL of the
+    document's project, never the person who uploaded it, never the AI."""
+    doc = _load(db, doc_id, request, "knowledge.verify")
+    user = current_user(request)
+    if doc.uploaded_by and doc.uploaded_by == user.username:
+        raise HTTPException(403, "문서를 올린 사람은 직접 검증할 수 없습니다. 다른 PM · PL이 확인해야 합니다.")
+    try:
+        kindex.set_verified(db, doc, verified=body.verified, by=user.display_name or user.username)
+    except KnowledgeError as exc:
+        raise _err(exc) from exc
+    audit_request(db, request, "KNOWLEDGE_VERIFY" if body.verified else "KNOWLEDGE_UNVERIFY", target_type="knowledge_document", target_id=doc.id,
+                  project_id=doc.project_id, detail={"title": doc.title})
+    return _out(db, [doc], request=request)[0]
 
 
 @router.post("/knowledge-documents/{doc_id}/reindex", response_model=KnowledgeDocumentOut)

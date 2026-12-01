@@ -1,6 +1,6 @@
 "use client";
 
-// PHASE 4 dashboard (DESIGN.md §9.3 대시보드, mockup docs/ui-renewal/mockup-shell-dashboard.html).
+// PM dashboard (UI renewal PHASE 4, DESIGN.md §9.3 대시보드, mockup docs/ui-renewal/mockup-shell-dashboard.html).
 // Every number comes from GET /api/dashboard, GET /api/portfolio or the pending approvals list; each one links to
 // the screen that lists the records behind it. Nothing is estimated here.
 
@@ -10,6 +10,11 @@ import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 import { approvalHref, approvalLabel, pendingApprovals } from "@/components/layout/notifications";
 import { useCurrentProject } from "@/components/layout/ProjectContext";
+import { useWorkspace } from "@/components/layout/WorkspaceContext";
+import { DevDashboard } from "@/components/workspace/DevDashboard";
+import { PlDashboard } from "@/components/workspace/PlDashboard";
+import { QaDashboard } from "@/components/workspace/QaDashboard";
+import { Empty, More, Row } from "@/components/workspace/parts";
 import {
   Badge,
   Button,
@@ -42,30 +47,6 @@ import type { PortfolioRow } from "@/types/si";
 const RISK_TONE: Record<string, Tone> = { HIGH: "danger", MEDIUM: "warning", LOW: "info", UNDETERMINED: "neutral", NONE: "success" };
 const PROJECT_TONE: Record<string, Tone> = { PLANNED: "neutral", IN_PROGRESS: "info", ON_HOLD: "warning", COMPLETED: "success", ARCHIVED: "outline" };
 const short = (iso: string) => formatDate(iso).slice(5); // MM.DD
-
-function More({ href, label = "전체 보기" }: { href: string; label?: string }) {
-  return (
-    <Link href={href} className="inline-flex items-center gap-0.5 text-small font-medium text-primary hover:underline">
-      {label}
-      <ArrowUpRight className="size-3.5" aria-hidden />
-    </Link>
-  );
-}
-
-function Row({ children, href, className }: { children: React.ReactNode; href?: string; className?: string }) {
-  const cls = cn("flex min-h-11 items-center gap-3 px-4 py-2 text-body", href && "hover:bg-surface-muted", className);
-  return href ? (
-    <Link href={href} className={cls}>
-      {children}
-    </Link>
-  ) : (
-    <div className={cls}>{children}</div>
-  );
-}
-
-function Empty({ children }: { children: React.ReactNode }) {
-  return <p className="px-4 py-6 text-center text-small text-muted-foreground">{children}</p>;
-}
 
 // ---- metric strip ---------------------------------------------------------------------------------------------
 function metrics(d: DashboardSummary, approvals: number | null): Metric[] {
@@ -193,7 +174,17 @@ const projectColumns: ColumnDef<PortfolioRow, unknown>[] = [
 ];
 
 // ---- page -----------------------------------------------------------------------------------------------------
+/** Role-based workspace PHASE 3: `/` opens the dashboard of the current workspace (PHASE0-analysis.md §7). */
 export default function DashboardPage() {
+  const { workspace } = useWorkspace();
+  if (workspace === "PL") return <PlDashboard />;
+  if (workspace === "DEV" || workspace === "MEMBER") return <DevDashboard member={workspace === "MEMBER"} />;
+  if (workspace === "QA") return <QaDashboard />;
+  return <PmDashboard />;
+}
+
+/** The PM (and ADMIN) dashboard — unchanged from the UI renewal. */
+function PmDashboard() {
   const dash = useAsync(getDashboard, [], { pollMs: 3000, shouldPoll: (d) => !!d && d.processing > 0 });
   const portfolio = useAsync(() => getPortfolio(), []);
   const approvals = useAsync(pendingApprovals, []);

@@ -8,7 +8,7 @@ import { DocumentTable, SearchPanel } from "@/components/knowledge/KnowledgeView
 import { ProjectFilter } from "@/components/project/ProjectFilter";
 import { ProjectSelect } from "@/components/project/ProjectPicker";
 import { useAsync } from "@/hooks/useAsync";
-import { FILE_TYPE_LABEL, TEXT_STATUS_LABEL } from "@/lib/knowledge";
+import { CATEGORIES, CATEGORY_LABEL, FILE_TYPE_LABEL, TEXT_STATUS_LABEL } from "@/lib/knowledge";
 import { listDocuments } from "@/services/knowledge";
 import { FILE_TYPES, TEXT_STATUSES, type KnowledgeDocument } from "@/types/knowledge";
 
@@ -18,7 +18,7 @@ function DocumentsView() {
   const params = useSearchParams();
   const initial = params.get("project") ?? "";
   const [searchProject, setSearchProject] = useState(ID.test(initial) ? initial : "");
-  const [filter, setFilter] = useState({ project: ID.test(initial) ? initial : "", status: "", file_type: "", q: "" });
+  const [filter, setFilter] = useState({ project: ID.test(initial) ? initial : "", status: "", file_type: "", q: "", category: "", verified: "" });
   const q = useDeferredValue(filter.q);
   const [uploading, setUploading] = useState(false);
   // ?doc=&chunk= (e.g. from an assistant citation) opens that document at its passage.
@@ -78,6 +78,20 @@ function DocumentsView() {
                   {FILE_TYPE_LABEL[t]}
                 </option>
               ))}
+            </select>
+            <select className="field md:w-40" value={filter.category} onChange={(e) => setFilter((f) => ({ ...f, category: e.target.value }))} aria-label="문서 종류">
+              <option value="">모든 종류</option>
+              {CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {CATEGORY_LABEL[c]}
+                </option>
+              ))}
+              <option value="none">종류 없음</option>
+            </select>
+            <select className="field md:w-36" value={filter.verified} onChange={(e) => setFilter((f) => ({ ...f, verified: e.target.value }))} aria-label="검증 여부">
+              <option value="">검증 전체</option>
+              <option value="true">검증된 지식</option>
+              <option value="false">검증 전</option>
             </select>
             <input className="field md:w-56" placeholder="제목·파일 이름" value={filter.q} maxLength={200} onChange={(e) => setFilter((f) => ({ ...f, q: e.target.value }))} aria-label="제목 검색" />
           </div>

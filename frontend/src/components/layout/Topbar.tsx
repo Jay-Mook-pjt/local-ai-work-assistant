@@ -1,13 +1,14 @@
 "use client";
 
-import { Bell, ChevronRight, LogOut, Menu, Monitor, Moon, Search, Settings, Sun } from "lucide-react";
+import { Bell, Check, ChevronRight, LogOut, Menu, Monitor, Moon, Search, Settings, Sun } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { applyTheme, useThemePref, type ThemePref } from "@/components/layout/ThemeToggle";
 import { useCurrentProject } from "@/components/layout/ProjectContext";
 import { onLoginPage } from "@/components/layout/storage";
-import { ALL_NAV, PROJECT_TAB_LABEL, SEGMENT_LABEL } from "@/components/layout/nav";
+import { useWorkspace } from "@/components/layout/WorkspaceContext";
+import { ALL_NAV, PROJECT_TAB_LABEL, SEGMENT_LABEL, WORK_KIND_SEGMENT } from "@/components/layout/nav";
 import { approvalHref, approvalLabel, loadNotifications, pendingApprovals, type NotificationDetail } from "@/components/layout/notifications";
 import {
   DropdownMenu,
@@ -22,8 +23,8 @@ import {
   cn,
 } from "@/components/ui";
 import { JOB_STATUS_LABEL } from "@/lib/format";
+import { WORKSPACE_LABEL } from "@/lib/workspace";
 import { api } from "@/services/api";
-import { getAccess } from "@/services/si";
 import type { JobStatus } from "@/types/meeting";
 
 // DESIGN.md §9.1 Topbar (48px, opaque): breadcrumbs · search (⌘K) · notifications · AI engine · theme · user.
@@ -41,11 +42,14 @@ function useCrumbs(): { label: string; href?: string }[] {
     path += `/${seg}`;
     const last = i === parts.length - 1;
     const nav = ALL_NAV.find((n) => n.href === path);
-    let label = nav?.label ?? SEGMENT_LABEL[seg];
+    // role-based workspace PHASE 5: /me/tasks/{kind}/{id} — the kind is a label only (no page of its own)
+    const workKind = parts[0] === "me" && parts[1] === "tasks" && i === 2 ? WORK_KIND_SEGMENT[seg]
+      : parts[0] === "quality" && seg === "runs" && i === 1 ? "테스트 수행" : undefined; // PHASE 7: /quality/runs/{id} — no page of its own
+    let label = workKind ?? nav?.label ?? SEGMENT_LABEL[seg];
     if (!label && /^[0-9a-f]{32}$/.test(seg)) {
       label = parts[0] === "projects" ? (projects.find((p) => p.id === seg)?.name ?? "프로젝트") : "상세";
     }
-    crumbs.push({ label: label ?? seg, href: last ? undefined : path });
+    crumbs.push({ label: label ?? seg, href: last || workKind ? undefined : path });
   });
   const tab = parts[0] === "projects" && parts.length === 2 ? params.get("tab") : null;
   if (tab && PROJECT_TAB_LABEL[tab]) {
@@ -266,14 +270,14 @@ function ThemeMenu() {
 
 // ---- user -----------------------------------------------------------------------------------------------------
 function UserMenu() {
-  const [me, setMe] = useState<{ name: string; role: string } | null>(null);
+  const { access, workspace, overridden, available, setViewAs } = useWorkspace();
+  const [fallback, setFallback] = useState<string | null>(null);
   useEffect(() => {
-    if (onLoginPage()) return;
-    getAccess().then(
-      (a) => setMe({ name: a.display_name || a.username, role: a.role_label }),
-      () => api.authStatus().then((s) => s.username && setMe({ name: s.username, role: "" }), () => setMe(null)),
-    );
-  }, []);
+    if (onLoginPage() || access) return;
+    const t = setTimeout(() => api.authStatus().then((s) => s.username && setFallback(s.username), () => undefined), 3000);
+    return () => clearTimeout(t);
+  }, [access]);
+  const me = access ? { name: access.display_name || access.username, role: access.role_label } : fallback ? { name: fallback, role: "" } : null;
   if (!me) return null;
   const initials = me.name.replace(/\s/g, "").slice(0, 2).toUpperCase();
   const logout = async () => {
@@ -293,6 +297,19 @@ function UserMenu() {
           <p className="truncate text-body font-medium">{me.name}</p>
           {me.role && <p className="text-caption text-muted-foreground">{me.role}</p>}
         </div>
+        {available.length > 1 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>업무 공간 보기</DropdownMenuLabel>
+            {available.map((w) => (
+              <DropdownMenuItem key={w} onSelect={() => setViewAs(w)}>
+                <span className="flex-1">{WORKSPACE_LABEL[w]}</span>
+                {w === workspace && <Check className="text-primary" />}
+              </DropdownMenuItem>
+            ))}
+            {overridden && <DropdownMenuItem onSelect={() => setViewAs(null)}>내 역할 기준으로 되돌리기</DropdownMenuItem>}
+          </>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link href="/settings">

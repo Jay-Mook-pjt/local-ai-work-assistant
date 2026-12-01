@@ -59,6 +59,14 @@ class GeneralAnswer(BaseModel):
     insufficient: bool = False
 
 
+class WorkAnswer(BaseModel):
+    """PHASE 5, a work item's AI panel: facts from the records first, then the AI's suggestions in their own field."""
+
+    answer: str = Field(description="기록으로 확인되는 사실만, 문장마다 [S#] 근거. 제안의 바탕이 되는 기록도 여기에 요약")
+    general_knowledge: str = Field(default="", description="AI 제안(기록 아님): 질문이 제안·초안·예외 처리·테스트 케이스·검토를 요청하면 반드시 목록으로 작성")
+    insufficient: bool = Field(default=False, description="기록이 질문에 답하기에 부족하면 true")
+
+
 @dataclass
 class Reply:
     content: str
@@ -103,7 +111,39 @@ def _history_block(history: list[Turn]) -> str:
     return f"<conversation>\n{body}\n</conversation>\n"
 
 
-def _user_prompt(question: str, kinds: list[str], scope: u.Scope, p: u.Period, sources: list[retrieval.Source], history: list[Turn], today: date) -> str:
+ROLE_FOCUS = {"개발자": "구현 방법·예외 처리·오류 원인", "테스트 담당": "테스트 관점·재현 조건·검증 기준", "PM": "일정·위험·결정 사항",
+              "PL": "영향 범위·작업 배정·기술 검토", "구성원": "해야 할 일과 일정", "관리자": "일정·위험·결정 사항"}
+
+
+def _context_block(context) -> str:
+    """Role-based workspace PHASE 5: the question comes from one work item's AI panel ([S1] = the item)."""
+    if context is None:
+        return ""
+    role = context.role_label or "확인 안 됨"
+    focus = ROLE_FOCUS.get(role)
+    return (
+        "<current_work>\n"
+        f"이 질문은 '{sanitize(context.kind_label, 20)}: {sanitize(context.title, 140)}' 업무 화면에서 나왔습니다. 이 업무는 [S1]이고, "
+        "바로 뒤의 기록들은 이 업무와 연결이 확정된 자료입니다.\n"
+        f"질문자 역할: {role}" + (f" — {focus} 중심으로 답하세요." if focus else "") + "\n"
+        "기록으로 확인되는 사실만 answer에 [S#]와 함께 쓰세요. 제안·초안·예시(예외 처리 제안, 테스트 케이스 초안, 코드 예시 등)는 "
+        "기록이 아니므로 general_knowledge에 쓰세요. 기록을 바꾸거나 작업을 실행하겠다고 말하지 마세요.\n"
+        "</current_work>\n"
+    )
+
+
+def with_context(pinned: list[retrieval.Source], found: list[retrieval.Source]) -> list[retrieval.Source]:
+    """The work item and its confirmed neighbours first, then the search hits (minus the same records), renumbered S1…"""
+    seen = {(s.kind, str(s.link)) for s in pinned}
+    out = list(pinned) + [s for s in found if (s.kind, str(s.link)) not in seen]
+    out = out[: retrieval.MAX_SOURCES]
+    for i, s in enumerate(out, start=1):
+        s.ref = f"S{i}"
+    return out
+
+
+def _user_prompt(question: str, kinds: list[str], scope: u.Scope, p: u.Period, sources: list[retrieval.Source], history: list[Turn], today: date,
+                 context=None) -> str:
     names = ", ".join(x.name for x in scope.projects) or "(없음)"
     period = p.label + (f" ({p.start} ~ {p.end})" if p.start else "") + (" · 각 프로젝트의 가장 최근 회의" if p.last_meeting else "")
     return (
@@ -112,6 +152,7 @@ def _user_prompt(question: str, kinds: list[str], scope: u.Scope, p: u.Period, s
         f"기간: {period}\n질문 종류: {', '.join(KIND_KO.get(k, k) for k in kinds)}\n"
         + ("이 질문은 일반 개념 질문입니다. `general_knowledge`에 일반적인 설명을 2~4문장으로 쓰고, 기록에 관련 내용이 있을 때만 `answer`에 근거와 함께 쓰세요.\n"
            if u.GENERAL in kinds else "")
+        + _context_block(context)
         + _history_block(history)
         + _records_block(sources)
         + f"\n\n질문: {question.strip()}"
@@ -140,13 +181,18 @@ def answer(
     today: date | None = None,
     chat: Callable[..., tuple] | None = None,
     allowed: set[str] | None = None,
+    context=None,
 ) -> Reply:
-    """`allowed` (SI-K): the project ids the asking user may see (None = every project, ADMIN)."""
+    """`allowed` (SI-K): the project ids the asking user may see (None = every project, ADMIN).
+    `context` (role-based workspace PHASE 5, services/work_detail.Context): a work item's AI panel — its records come first
+    and the conversation stays in its project (the session's project)."""
     today = today or date.today()
     history = history or []
     kinds = u.intents(question)
     if kinds == [u.ACTION]:
         return Reply(ACTION_REPLY, "RULE", u.ACTION, {"how": "NONE", "projects": []})
+    if context is not None and kinds == [u.GENERAL]:
+        kinds = [u.SEARCH]  # about this work item: answered from its records, suggestions go to general_knowledge
 
     scope = u.scope(db, question, session_project_id, allowed)
     # Follow-up without a project name ("그중 지연된 건?") keeps the projects the previous question named.
@@ -173,6 +219,9 @@ def answer(
     if scope.foreign_only:
         return Reply(f"{scope.note} 다른 프로젝트를 물어보려면 범위를 바꾸거나 새 대화를 시작하세요.", "RULE", kinds[0], scope_info, insufficient=True)
     sources = retrieval.gather(db, question, kinds, scope, p, today=today)
+    if context is not None:
+        sources = with_context(context.sources, sources)
+        scope_info["work"] = {"kind": context.kind_label, "title": context.title}
     src_dicts = [s.as_dict() for s in sources]
     where = f"{', '.join(x.name for x in scope.projects) if scope.how != 'ALL' else '전체 프로젝트'} · {p.label}"
     if not sources and kinds != [u.GENERAL]:
@@ -183,12 +232,12 @@ def answer(
         return Reply(records_only(sources) or "관련 기록이 없습니다.", "RECORDS", kinds[0], scope_info, src_dicts, notes=notes)
 
     model, _ = settings_service.llm_model(db)
-    system = prompt_service.render("chat_system")
-    user = _user_prompt(question, kinds, scope, p, sources, history, today)
+    system = prompt_service.render("work_assist" if context is not None else "chat_system")
+    user = _user_prompt(question, kinds, scope, p, sources, history, today, context)
     call = chat or registry.llm().chat_json
     t0 = time.perf_counter()
     try:
-        schema = GeneralAnswer if kinds == [u.GENERAL] else ChatAnswer
+        schema = WorkAnswer if context is not None else GeneralAnswer if kinds == [u.GENERAL] else ChatAnswer
         result, _stats = call(system=system, user=user, schema=schema, model=model, purpose="chat")
     except llm_service.LLMError as exc:
         log.warning("Chat LLM failed: %s", exc)
@@ -213,7 +262,8 @@ def answer(
         if checked.unbacked_lines:
             notes.append("답변에 기록 근거가 하나도 없어 ‘근거 부족’으로 표시했습니다. 아래 참고 기록을 직접 확인하세요.")
     if not content:
-        content = "확인 불가: 기록으로 답할 수 있는 내용이 없습니다."
+        content = ("기록으로 바로 확인되는 내용은 없습니다. 아래 AI 제안은 기록이 아니므로 검토 후 사용하세요." if context is not None and general
+                   else "확인 불가: 기록으로 답할 수 있는 내용이 없습니다.")
         insufficient = True
     used = set(checked.used)
     # The most relevant search hits must not silently disappear (e.g. a meeting decision that

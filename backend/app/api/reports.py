@@ -9,7 +9,7 @@ from sqlalchemy import select
 from app.api.deps import DB
 from app.core import access
 from app.core.security import actor, audit_request, current_user
-from app.models import Meeting, Project, Report, ReportTemplate
+from app.models import Meeting, Project, Report, ReportTemplate, User
 from app.schemas.report import RegenerateIn, ReportCreate, ReportDetail, ReportEdit, ReportOut, VersionOut, VersionSummary
 from app.services.report import ReportError, export, service, templates
 from app.services.report.kinds import KINDS
@@ -23,8 +23,10 @@ def _err(exc: ReportError) -> HTTPException:
     return HTTPException(exc.status_code, str(exc))
 
 
-def _out(db: DB, reports: list[Report], model=ReportOut) -> list:
+def _out(db: DB, reports: list[Report], model=ReportOut, user=None) -> list:
     pids = {r.project_id for r in reports if r.project_id}
+    owners = {r.owner_user_id for r in reports if r.owner_user_id}
+    onames = {u.id: u.display_name or u.username for u in db.scalars(select(User).where(User.id.in_(owners)))} if owners else {}
     names = dict(db.execute(select(Project.id, Project.name).where(Project.id.in_(pids))).all()) if pids else {}
     tids = {r.template_id for r in reports if r.template_id}
     tnames = dict(db.execute(select(ReportTemplate.id, ReportTemplate.name).where(ReportTemplate.id.in_(tids))).all()) if tids else {}
@@ -34,6 +36,10 @@ def _out(db: DB, reports: list[Report], model=ReportOut) -> list:
         o.kind_label = KINDS[r.kind].label
         o.project_name = names.get(r.project_id)
         o.template_name = tnames.get(r.template_id or "")
+        o.owner_name = onames.get(r.owner_user_id or "")
+        if user is not None:  # PHASE 8: what this user may do (the screens show only these actions)
+            o.can_edit = service.allowed(db, user, r, "report.create")
+            o.can_finalize = service.allowed(db, user, r, "report.finalize")
         out.append(o)
     return out
 
@@ -81,8 +87,8 @@ def _check_create(db: DB, request: Request, body: ReportCreate) -> None:
         body.project_ids = mine
 
 
-def _detail(db: DB, r: Report, n: int | None = None) -> ReportDetail:
-    out = _out(db, [r], ReportDetail)[0]
+def _detail(db: DB, r: Report, n: int | None = None, user=None) -> ReportDetail:
+    out = _out(db, [r], ReportDetail, user)[0]
     v = service.version(db, r, n)
     out.version = VersionOut.model_validate(v) if v else None
     return out
@@ -92,7 +98,7 @@ def _detail(db: DB, r: Report, n: int | None = None) -> ReportDetail:
 @access.policy("login")
 def kinds() -> list[dict]:
     return [{"kind": k, "label": v.label, "scope": v.scope, "needs_topic": v.needs_topic, "sections": [t for _, t in v.sections], "si": v.si,
-             "section_keys": [{"key": key, "title": t} for key, t in v.sections]} for k, v in KINDS.items()]
+             "section_keys": [{"key": key, "title": t} for key, t in v.sections]} for k, v in KINDS.items() if v.scope != "PERSONAL"]  # PHASE 8: /api/me/reports
 
 
 @router.post("", response_model=ReportOut, status_code=status.HTTP_202_ACCEPTED)
@@ -105,21 +111,22 @@ def create(body: ReportCreate, db: DB, request: Request) -> ReportOut:
     except ReportError as exc:
         raise _err(exc) from exc
     audit_request(db, request, "REPORT_CREATE", target_type="report", target_id=r.id, project_id=r.project_id, detail={"kind": r.kind, "title": r.title})
-    return _out(db, [r])[0]
+    return _out(db, [r], user=current_user(request))[0]
 
 
 @router.get("", response_model=list[ReportOut])
 @access.policy("login")
 def listing(db: DB, request: Request, project: Annotated[str | None, Query(pattern=r"^([0-9a-f]{32}|none)$")] = None,
-            kind: Annotated[str | None, Query(pattern=r"^(WEEKLY|MONTHLY|PROJECT|MEETING|TECH|ISSUE|TASK_RESULT|CHANGE|TEST|DELIVERABLE|COMPLETION)$")] = None,
+            kind: Annotated[str | None, Query(pattern=r"^(WEEKLY|MONTHLY|PROJECT|MEETING|TECH|ISSUE|TASK_RESULT|CHANGE|TEST|DELIVERABLE|COMPLETION|DAILY_PERSONAL|WEEKLY_PERSONAL)$")] = None,
             status_: Annotated[str | None, Query(alias="status", pattern=r"^(DRAFT|FINAL)$")] = None) -> list[ReportOut]:
-    return _out(db, service.listing(db, project=project, kind=kind, status=status_, visible=access.Visible(db, current_user(request))))
+    return _out(db, service.listing(db, project=project, kind=kind, status=status_, visible=access.Visible(db, current_user(request))),
+                user=current_user(request))
 
 
 @router.get("/{report_id}", response_model=ReportDetail)
 @access.policy("project.view")
 def detail(report_id: Id, db: DB, request: Request) -> ReportDetail:
-    return _detail(db, _load(db, report_id, request))
+    return _detail(db, _load(db, report_id, request), user=current_user(request))
 
 
 @router.get("/{report_id}/versions", response_model=list[VersionSummary])
@@ -132,7 +139,7 @@ def versions(report_id: Id, db: DB, request: Request) -> list[VersionSummary]:
 @access.policy("project.view")
 def version_detail(report_id: Id, n: Annotated[int, Path(ge=1)], db: DB, request: Request) -> ReportDetail:
     r = _load(db, report_id, request)
-    out = _detail(db, r, n)
+    out = _detail(db, r, n, user=current_user(request))
     if out.version is None:
         raise HTTPException(404, "해당 버전을 찾을 수 없습니다.")
     return out
@@ -150,7 +157,7 @@ def edit(report_id: Id, body: ReportEdit, db: DB, request: Request) -> ReportDet
         db.rollback()
         raise _err(exc) from exc
     audit_request(db, request, "REPORT_EDIT", target_type="report", target_id=r.id, project_id=r.project_id, detail={"version": v.version})
-    return _detail(db, r)
+    return _detail(db, r, user=current_user(request))
 
 
 @router.post("/{report_id}/versions/{n}/restore", response_model=ReportDetail)
@@ -162,7 +169,7 @@ def restore(report_id: Id, n: Annotated[int, Path(ge=1)], db: DB, request: Reque
     except ReportError as exc:
         raise _err(exc) from exc
     audit_request(db, request, "REPORT_EDIT", target_type="report", target_id=r.id, project_id=r.project_id, detail={"version": v.version, "restored_from": n})
-    return _detail(db, r)
+    return _detail(db, r, user=current_user(request))
 
 
 @router.post("/{report_id}/regenerate", response_model=ReportOut, status_code=status.HTTP_202_ACCEPTED)
@@ -173,7 +180,7 @@ def regenerate(report_id: Id, body: RegenerateIn, db: DB, request: Request) -> R
         service.regenerate(db, r, actor(request), body.confirm)
     except ReportError as exc:
         raise _err(exc) from exc
-    return _out(db, [r])[0]
+    return _out(db, [r], user=current_user(request))[0]
 
 
 @router.post("/{report_id}/finalize", response_model=ReportOut)
@@ -185,7 +192,7 @@ def finalize(report_id: Id, db: DB, request: Request) -> ReportOut:
     except ReportError as exc:
         raise _err(exc) from exc
     audit_request(db, request, "REPORT_FINALIZE", target_type="report", target_id=r.id, project_id=r.project_id, detail={"version": r.current_version})
-    return _out(db, [r])[0]
+    return _out(db, [r], user=current_user(request))[0]
 
 
 @router.post("/{report_id}/reopen", response_model=ReportOut)
@@ -197,7 +204,7 @@ def reopen(report_id: Id, db: DB, request: Request) -> ReportOut:
     except ReportError as exc:
         raise _err(exc) from exc
     audit_request(db, request, "REPORT_REOPEN", target_type="report", target_id=r.id, project_id=r.project_id, detail={"version": r.current_version})
-    return _out(db, [r])[0]
+    return _out(db, [r], user=current_user(request))[0]
 
 
 @router.get("/{report_id}/export")

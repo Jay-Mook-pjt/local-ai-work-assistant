@@ -38,8 +38,21 @@ def _scope(stmt, project: str | None, visible=None):
     return stmt
 
 
-def _out(a: ActionItem, m: Meeting, today: date, dups: list[DuplicateRef] | None = None) -> TaskOut:
+def _links(db: Session, tasks: list[ActionItem]) -> dict[str, tuple[str | None, str | None, str | None]]:
+    """task id → (user id, ACCOUNT | NAME, account display name) — services/task/accounts.py."""
+    from app.models import User  # noqa: PLC0415
+    from app.services.task import accounts  # noqa: PLC0415
+
+    res = accounts.resolve(db, tasks)
+    ids = {u for u, _ in res.values() if u}
+    names = {u.id: u.display_name or u.username for u in db.scalars(select(User).where(User.id.in_(ids)))} if ids else {}
+    return {k: (u, how, names.get(u or "")) for k, (u, how) in res.items()}
+
+
+def _out(a: ActionItem, m: Meeting, today: date, dups: list[DuplicateRef] | None = None, link: tuple | None = None) -> TaskOut:
+    uid, how, account = link or (None, None, None)
     return TaskOut(
+        assignee_user_id=uid, assignee_link=how, assignee_account=account,
         id=a.id, task=a.task, task_description=a.task_description, assignee=a.assignee, deadline=a.deadline, due_date=a.due_date,
         start_date=a.start_date, priority=a.priority, status=a.status, display_status=T.display_status(a.status), is_overdue=T.is_overdue(a, today),
         blocked_reason=a.blocked_reason, evidence=a.evidence, timestamp=a.timestamp, meeting_id=m.id, meeting_title=m.title, meeting_date=m.meeting_date,
@@ -72,7 +85,8 @@ def list_tasks(db: Session, *, project: str | None = None, status: str | None = 
         stmt = stmt.where(ActionItem.meeting_id == meeting_id)
     rows = list(db.execute(stmt.order_by(Meeting.meeting_date.desc(), ActionItem.position).limit(limit)))
     dups = _duplicates(db, [a for a, _ in rows if T.is_open(a.status)])
-    out = [_out(a, m, today, dups.get(a.id)) for a, m in rows]
+    links = _links(db, [a for a, _ in rows])
+    out = [_out(a, m, today, dups.get(a.id), links.get(a.id)) for a, m in rows]
     from app.intelligence import tracking  # noqa: PLC0415
 
     marks = tracking.repeat_marks(db, [a for a, _ in rows if T.is_open(a.status)])
@@ -120,7 +134,12 @@ def update_task(db: Session, task_id: str, body: TaskUpdate, *, by: str) -> tupl
         # keep the stored value when it already means the chosen status (e.g. DONE stays DONE for "COMPLETED")
         if T.display_status(a.status) != body.status:
             changes["status"] = target
-    for f in ("assignee", "due_date", "start_date", "priority", "blocked_reason"):
+    if body.assignee_user_id is not None:
+        from app.services.task import accounts  # noqa: PLC0415
+
+        if not accounts.is_active_member(db, m.project_id, body.assignee_user_id):
+            raise TaskError("담당 계정은 이 업무가 속한 프로젝트의 구성원이어야 합니다." if m.project_id else "프로젝트가 없는 업무는 계정을 연결할 수 없습니다.", 422)
+    for f in ("assignee", "due_date", "start_date", "priority", "blocked_reason", "assignee_user_id"):
         v = getattr(body, f)
         if v is not None:
             changes[f] = v
@@ -138,7 +157,7 @@ def update_task(db: Session, task_id: str, body: TaskUpdate, *, by: str) -> tupl
             mn.edited = True  # a later AI re-analysis must not silently replace user-managed tasks
     db.commit()
     db.refresh(a)
-    return _out(a, m, date.today(), _duplicates(db, [a] if T.is_open(a.status) else []).get(a.id)), changed
+    return _out(a, m, date.today(), _duplicates(db, [a] if T.is_open(a.status) else []).get(a.id), _links(db, [a]).get(a.id)), changed
 
 
 def history(db: Session, task_id: str) -> list[ActionItemHistory]:

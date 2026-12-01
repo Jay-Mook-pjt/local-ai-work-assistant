@@ -1,5 +1,5 @@
 import { request } from "@/services/api";
-import type { Defect, DefectDetail, DefectStatus, QualityRow, QualitySummary, RunStatus, Severity, TestCase, TestCaseDetail, TestRun, TestRunDetail } from "@/types/quality";
+import type { Defect, DefectDetail, DefectStatus, QualityRow, QualitySummary, ResultRow, RunStatus, Severity, TestCase, TestCaseDetail, TestRun, TestRunDetail } from "@/types/quality";
 
 const enc = encodeURIComponent;
 const qs = (o: Record<string, string | undefined>) => {
@@ -27,7 +27,7 @@ export const addRunCases = (id: string, caseIds: string[]) => request<TestRunDet
 export const removeRunCase = (id: string, caseId: string) => request<TestRunDetail>(`/api/test-runs/${enc(id)}/cases/${enc(caseId)}`, { method: "DELETE" });
 export const moveRun = (id: string, to: RunStatus) => request<TestRunDetail>(`/api/test-runs/${enc(id)}/transition`, { method: "POST", json: { to } });
 export const recordResult = (id: string, body: { test_case_id: string; result: "PASS" | "FAIL" | "BLOCKED"; note?: string | null; evidence_document_id?: string | null }) =>
-  request<TestRunDetail>(`/api/test-runs/${enc(id)}/results`, { method: "POST", json: body });
+  request<TestRunDetail & { recorded: ResultRow }>(`/api/test-runs/${enc(id)}/results`, { method: "POST", json: body });
 
 export const listDefects = (pid: string | null, f: { status?: DefectStatus | ""; severity?: Severity | ""; open_only?: boolean; q?: string } = {}) =>
   request<Defect[]>(

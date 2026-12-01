@@ -1,5 +1,6 @@
 "use client";
 
+import { KnowledgeClassSection } from "@/components/knowledge/KnowledgeClass";
 import { useRef, useState, type FormEvent } from "react";
 import { Alert, Badge, Button, Field, Loading, ProgressBar } from "@/components/common/ui";
 import { Modal } from "@/components/project/ProjectDialogs";
@@ -214,6 +215,15 @@ function DocumentDetail({ id, focusChunk, onClose, onChanged }: DetailProps) {
           </div>
           {saveError && <Alert title="저장하지 못했습니다.">{saveError}</Alert>}
           {notice && <Alert tone="success">{notice}</Alert>}
+          {data.project_id && (
+            <KnowledgeClassSection
+              d={data}
+              onChanged={(saved) => {
+                setData({ ...data, ...saved });
+                onChanged(saved);
+              }}
+            />
+          )}
           <section>
             <h4 className="mb-1.5 text-sm font-semibold">추출한 텍스트 ({data.chunks.length}개 단락 묶음)</h4>
             <p className="muted mb-2 text-xs">검색은 아래 텍스트를 대상으로 합니다. 원본과 다르면 원본 파일을 확인하세요.</p>

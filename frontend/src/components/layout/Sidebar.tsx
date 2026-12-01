@@ -3,30 +3,15 @@
 import { Check, ChevronsUpDown, FolderKanban, LayoutGrid, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense } from "react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, Tooltip, cn } from "@/components/ui";
 import { useCurrentProject } from "@/components/layout/ProjectContext";
 import { NAV_FOOTER, NAV_GROUPS, type NavItem } from "@/components/layout/nav";
-import { onLoginPage } from "@/components/layout/storage";
-import { getAccess } from "@/services/si";
+import { useWorkspace } from "@/components/layout/WorkspaceContext";
+import { WORKSPACE_LABEL, visibleIn } from "@/lib/workspace";
 
 // DESIGN.md §9.1–9.2: product mark · project switcher · grouped menu (no indented sub-items) · footer (history,
 // settings, admin, collapse). 240px, or 56px icons-only when collapsed (remembered by AppShell).
-
-function useIsAdmin(): boolean {
-  const [admin, setAdmin] = useState(false);
-  useEffect(() => {
-    if (onLoginPage()) return;
-    let alive = true;
-    getAccess()
-      .then((a) => alive && setAdmin(a.system_role === "ADMIN"))
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, []);
-  return admin;
-}
 
 type Props = { collapsed?: boolean; onToggleCollapse?: () => void; onNavigate?: () => void };
 
@@ -123,8 +108,9 @@ function NavLink({ item, active, collapsed, href, onNavigate }: { item: NavItem;
 }
 
 function SidebarView({ pathname, collapsed, onToggleCollapse, onNavigate }: Props & { pathname: string }) {
-  const admin = useIsAdmin();
+  const { isAdmin, workspace, overridden, setViewAs } = useWorkspace();
   const { current } = useCurrentProject();
+  const groups = NAV_GROUPS.map((g) => ({ ...g, items: visibleIn(g.items, workspace, isAdmin) })).filter((g) => g.items.length);
   const href = (item: NavItem) => (item.projectParam && current ? `${item.href}?project=${current.id}` : item.href);
   return (
     <nav aria-label="주 메뉴" className="flex h-full flex-col">
@@ -136,9 +122,19 @@ function SidebarView({ pathname, collapsed, onToggleCollapse, onNavigate }: Prop
       </div>
       <div className={cn("shrink-0 pb-2", collapsed ? "px-2" : "px-3")}>
         <ProjectSwitcher collapsed={collapsed} onNavigate={onNavigate} />
+        {!collapsed && (
+          <p className="mt-1.5 flex items-center gap-1.5 px-1 text-caption text-muted-foreground">
+            <span className="truncate">{WORKSPACE_LABEL[workspace]} 업무 공간</span>
+            {overridden && (
+              <button type="button" onClick={() => setViewAs(null)} className="shrink-0 text-primary hover:underline" title="내 역할 기준 보기로 돌아가기">
+                보기 전환됨 · 되돌리기
+              </button>
+            )}
+          </p>
+        )}
       </div>
       <div className={cn("min-h-0 flex-1 overflow-y-auto pb-3", collapsed ? "px-2" : "px-3")}>
-        {NAV_GROUPS.map((g, gi) => (
+        {groups.map((g, gi) => (
           <div key={gi} className={gi ? "mt-4" : "mt-1"}>
             {g.title &&
               (collapsed ? (
@@ -157,7 +153,7 @@ function SidebarView({ pathname, collapsed, onToggleCollapse, onNavigate }: Prop
         ))}
       </div>
       <div className={cn("shrink-0 space-y-0.5 border-t border-border py-2", collapsed ? "px-2" : "px-3")}>
-        {NAV_FOOTER.filter((i) => !i.adminOnly || admin).map((item) => (
+        {visibleIn(NAV_FOOTER, workspace, isAdmin).map((item) => (
           <NavLink key={item.href} item={item} href={item.href} active={item.match(pathname)} collapsed={collapsed} onNavigate={onNavigate} />
         ))}
         {onToggleCollapse && (

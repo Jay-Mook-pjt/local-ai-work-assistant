@@ -6,6 +6,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 ReportKind = Literal["WEEKLY", "MONTHLY", "PROJECT", "MEETING", "TECH", "ISSUE", "TASK_RESULT", "CHANGE", "TEST", "DELIVERABLE", "COMPLETION"]
+PersonalKind = Literal["DAILY_PERSONAL", "WEEKLY_PERSONAL"]  # role-based workspace PHASE 8 (created through /api/me/reports only)
 Id = Field(pattern=r"^[0-9a-f]{32}$")
 
 
@@ -47,7 +48,7 @@ class ReportOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
-    kind: ReportKind
+    kind: ReportKind | PersonalKind
     kind_label: str = ""
     title: str
     project_id: str | None
@@ -68,6 +69,11 @@ class ReportOut(BaseModel):
     finalized_at: datetime | None
     template_id: str | None = None
     template_name: str | None = None
+    # PHASE 8: a personal report's owner, and what the asking user may do with this report
+    owner_user_id: str | None = None
+    owner_name: str | None = None
+    can_edit: bool = False
+    can_finalize: bool = False
 
 
 class VersionSummary(BaseModel):

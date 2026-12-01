@@ -46,6 +46,10 @@ class TaskOut(BaseModel):
     source_meeting_id: str | None = None
     edited_by_user: bool = False
     updated_at: datetime | None = None
+    # role-based workspace PHASE 4: the account behind `assignee` (ACCOUNT = linked by a PM/PL, NAME = unique member name match)
+    assignee_user_id: str | None = None
+    assignee_account: str | None = None
+    assignee_link: Literal["ACCOUNT", "NAME"] | None = None
     possible_duplicates: list[DuplicateRef] = Field(default_factory=list)
     repeated_meetings: int | None = None  # PI-4: talked about unfinished in this many meetings (rule check)
 
@@ -59,7 +63,8 @@ class TaskUpdate(BaseModel):
     start_date: date | None = None
     priority: Priority | None = None
     blocked_reason: str | None = Field(default=None, max_length=2000)
-    clear: list[Literal["due_date", "start_date", "priority", "blocked_reason"]] = Field(default_factory=list, max_length=4)
+    assignee_user_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")  # PHASE 4: link to a project member (task.edit only)
+    clear: list[Literal["due_date", "start_date", "priority", "blocked_reason", "assignee_user_id"]] = Field(default_factory=list, max_length=5)
 
     @field_validator("assignee")
     @classmethod

@@ -3,7 +3,9 @@ import type { OverallLevel } from "@/types/risk";
 import type { ProjectStatus } from "@/types/project";
 
 export type SystemRole = "ADMIN" | "PM" | "PL" | "MEMBER";
-export type ProjectRole = "PM" | "PL" | "MEMBER" | "TESTER";
+export type ProjectRole = "PM" | "PL" | "DEVELOPER" | "MEMBER" | "TESTER";
+/** Role-based workspace (backend access.WORKSPACE_OF): which workspace a project role opens. */
+export type Workspace = "PM" | "PL" | "DEV" | "QA" | "MEMBER";
 export type PhaseStatus = "PLANNED" | "IN_PROGRESS" | "DONE";
 export type Permission =
   | "project.view"
@@ -30,7 +32,28 @@ export type Permission =
   | "test.manage"
   | "test.record"
   | "defect.manage"
-  | "report.template";
+  | "report.template"
+  // SI-K
+  | "meeting.create"
+  | "meeting.edit"
+  | "meeting.delete"
+  | "memory.decide"
+  | "task.edit"
+  | "doc.upload"
+  | "doc.delete"
+  | "report.create"
+  | "report.finalize"
+  | "mail.send"
+  | "contact.manage"
+  | "intel.manage"
+  | "briefing.create"
+  | "workflow.run"
+  // role-based workspace PHASE 1
+  | "ai.context"
+  | "techenv.edit"
+  | "knowledge.verify"
+  | "worklog.write"
+  | "myreport.create";
 
 export interface Access {
   user_id: string;
@@ -43,6 +66,11 @@ export interface Access {
   project_id?: string;
   project_role?: ProjectRole | null;
   permissions?: Permission[];
+  /** Role-based workspace PHASE 1: the user's active projects and roles, and the workspace opened by default. */
+  projects?: { project_id: string; project_code: string; name: string; project_role: ProjectRole; role_label: string; workspace: Workspace }[];
+  workspace?: Workspace;
+  /** With ?project_id: the workspace of the user's role there (null when not a member and not ADMIN). */
+  project_workspace?: Workspace | null;
 }
 
 export interface UserBrief {

@@ -13,12 +13,12 @@ from sqlalchemy import select
 from app.api.deps import DB
 from app.core import access
 from app.core.security import actor, audit_request, current_user
-from app.models import TraceabilityLink, User
+from app.models import Project, ProjectMember, TraceabilityLink, User
 from app.services.si import SIError, portfolio, project_org, trace, trace_view
 
 router = APIRouter(tags=["si"])
 Hex = Annotated[str, Path(pattern=r"^[0-9a-f]{32}$")]
-ProjectRole = Literal["PM", "PL", "MEMBER", "TESTER"]
+ProjectRole = Literal["PM", "PL", "DEVELOPER", "MEMBER", "TESTER"]
 PhaseStatus = Literal["PLANNED", "IN_PROGRESS", "DONE"]
 
 
@@ -41,9 +41,19 @@ def my_access(db: DB, request: Request, project_id: Annotated[str | None, Query(
     out: dict[str, Any] = {"user_id": u.id, "username": u.username, "system_role": access.system_role(u), "role_label": access.ROLE_LABEL.get(access.system_role(u), ""),
                            "can_create_project": access.can_create_project(u), "is_admin": access.is_admin(u),
                            "display_name": u.display_name}
+    # role-based workspace PHASE 1: every active project with the user's role there, and the workspace to open by default
+    rows = db.execute(select(Project.id, Project.project_code, Project.name, ProjectMember.project_role)
+                      .join(ProjectMember, ProjectMember.project_id == Project.id)
+                      .where(ProjectMember.user_id == u.id, ProjectMember.left_at.is_(None), Project.status != "ARCHIVED")
+                      .order_by(Project.name)).all()
+    out["projects"] = [{"project_id": pid, "project_code": code, "name": name, "project_role": role, "role_label": access.ROLE_LABEL.get(role, role),
+                        "workspace": access.WORKSPACE_OF.get(role, "MEMBER")} for pid, code, name, role in rows]
+    out["workspace"] = access.primary_workspace(u, [r[3] for r in rows])
     if project_id:
         access.require(db, request, "project.view", project_id)
-        out |= {"project_id": project_id, "project_role": access.project_role(db, u, project_id), "permissions": access.permissions(db, u, project_id)}
+        role = access.project_role(db, u, project_id)
+        out |= {"project_id": project_id, "project_role": role, "permissions": access.permissions(db, u, project_id),
+                "project_workspace": access.WORKSPACE_OF.get(role, "PM" if access.is_admin(u) else "MEMBER") if role or access.is_admin(u) else None}
     return out
 
 
@@ -290,7 +300,7 @@ def org_history(project_id: Hex, db: DB) -> list[dict]:
 
 # ---- traceability links --------------------------------------------------------------------------------
 
-ObjType = Literal["REQUIREMENT", "CHANGE_REQUEST", "WBS", "TASK", "MEETING", "DECISION", "ISSUE", "DELIVERABLE", "TEST_CASE", "TEST_RESULT", "DEFECT"]
+ObjType = Literal["REQUIREMENT", "CHANGE_REQUEST", "WBS", "TASK", "MEETING", "DECISION", "ISSUE", "DELIVERABLE", "TEST_CASE", "TEST_RESULT", "DEFECT", "DOCUMENT"]
 Relation = Literal["DERIVED_FROM", "IMPLEMENTS", "VALIDATES", "DEPENDS_ON", "RELATED_TO", "CHANGED_BY", "DISCUSSED_IN", "APPROVED_BY", "EVIDENCED_BY"]
 
 

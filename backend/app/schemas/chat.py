@@ -26,6 +26,8 @@ class ChatSessionOut(BaseModel):
     title: str
     created_at: datetime
     updated_at: datetime
+    context_type: str | None = None  # PHASE 5: started from a work item's AI panel
+    context_id: str | None = None
 
 
 class ChatMessageOut(BaseModel):

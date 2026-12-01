@@ -1,8 +1,8 @@
 import { PROJECT_STATUS_LABEL } from "@/lib/project";
 import type { OrgHistory, Permission, PhaseStatus, PortfolioRow, ProjectRole } from "@/types/si";
 
-export const PROJECT_ROLES: ProjectRole[] = ["PM", "PL", "MEMBER", "TESTER"];
-export const PROJECT_ROLE_LABEL: Record<ProjectRole, string> = { PM: "PM", PL: "PL", MEMBER: "구성원", TESTER: "테스트 담당" };
+export const PROJECT_ROLES: ProjectRole[] = ["PM", "PL", "DEVELOPER", "MEMBER", "TESTER"];
+export const PROJECT_ROLE_LABEL: Record<ProjectRole, string> = { PM: "PM", PL: "PL", DEVELOPER: "개발자", MEMBER: "구성원", TESTER: "테스트 담당" };
 export const PHASE_STATUSES: PhaseStatus[] = ["PLANNED", "IN_PROGRESS", "DONE"];
 export const PHASE_STATUS_LABEL: Record<PhaseStatus, string> = { PLANNED: "예정", IN_PROGRESS: "진행 중", DONE: "완료" };
 

@@ -21,7 +21,14 @@ export interface KnowledgeDocument {
   uploaded_by: string | null;
   uploaded_at: string;
   indexed_at: string | null;
+  /** Role-based workspace PHASE 6: kind of knowledge and "verified knowledge" (PM / PL other than the uploader) */
+  category?: KnowledgeCategory | null;
+  verified_by?: string | null;
+  verified_at?: string | null;
+  can_verify?: boolean;
 }
+
+export type KnowledgeCategory = "DEV_GUIDE" | "API_SPEC" | "DESIGN" | "INCIDENT" | "OPERATION" | "OTHER";
 
 export interface KnowledgeChunk {
   id: string;
@@ -39,6 +46,7 @@ export interface KnowledgeDocumentUpdate {
   title?: string;
   project_id?: string;
   meeting_id?: string | null;
+  category?: KnowledgeCategory | null;
 }
 
 export type SearchKind = "MEETING" | "DOCUMENT";

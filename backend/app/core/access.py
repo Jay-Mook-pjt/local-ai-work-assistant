@@ -3,7 +3,8 @@
 Two levels:
 * system role  users.role            ADMIN | PM | PL | MEMBER (NULL = MEMBER). ADMIN may do everything;
                                      PM/ADMIN may create projects. Nothing else is decided by it.
-* project role project_members.role  PM | PL | MEMBER | TESTER — decides what a user may do IN a project.
+* project role project_members.role  PM | PL | DEVELOPER | MEMBER | TESTER — decides what a user may do IN a project.
+                                     (DEVELOPER: role-based workspace PHASE 1, same rights as MEMBER; its own workspace)
 
 A project the user is not a member of is invisible: it answers 404, exactly like a missing one, so
 its existence is not revealed. A visible project with too low a role answers 403.
@@ -24,8 +25,8 @@ from app.db.session import get_db
 from app.models import Project, ProjectMember, User
 
 SYSTEM_ROLES = ("ADMIN", "PM", "PL", "MEMBER")
-PROJECT_ROLES = ("PM", "PL", "MEMBER", "TESTER")
-ROLE_LABEL = {"ADMIN": "관리자", "PM": "PM", "PL": "PL", "MEMBER": "구성원", "TESTER": "테스트 담당"}
+PROJECT_ROLES = ("PM", "PL", "DEVELOPER", "MEMBER", "TESTER")
+ROLE_LABEL = {"ADMIN": "관리자", "PM": "PM", "PL": "PL", "DEVELOPER": "개발자", "MEMBER": "구성원", "TESTER": "테스트 담당"}
 
 _ALL = frozenset(PROJECT_ROLES)
 _PM = frozenset({"PM"})
@@ -74,6 +75,12 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "intel.manage": _PM_PL,  # rescans, rebuilds, risk-signal status, decision certainty, AI summaries, semantic index
     "briefing.create": _ALL,  # meeting briefings (delete: PM·PL or the briefing's creator)
     "workflow.run": _PM_PL,  # start a workflow and decide its steps
+    # Role-based workspace PHASE 1 (docs/role-workspace/PHASE0-analysis.md §6.3, user decision D3 2026-12-01)
+    "ai.context": _ALL,  # the project's records may be used by AI answers / analyses for this user (see ai_project_ids)
+    "techenv.edit": _PM_PL,  # the project's technical environment (language, framework, DB, conventions …)
+    "knowledge.verify": _PM_PL,  # confirm a solved case as verified knowledge (never the AI, never the author alone)
+    "worklog.write": _ALL,  # comments and work records on a work item
+    "myreport.create": _ALL,  # one's own daily / weekly work report (project reports stay report.create)
 }
 PERMISSION_LABEL = {
     "project.view": "프로젝트 조회",
@@ -115,6 +122,11 @@ PERMISSION_LABEL = {
     "intel.manage": "프로젝트 분석 다시 실행·상태 지정",
     "briefing.create": "회의 브리핑 만들기",
     "workflow.run": "워크플로 실행·단계 승인",
+    "ai.context": "AI 답변·분석에 프로젝트 자료 사용",
+    "techenv.edit": "기술 환경 편집",
+    "knowledge.verify": "검증된 기술 지식 확정",
+    "worklog.write": "업무 댓글·수행 기록",
+    "myreport.create": "개인 업무보고 작성",
 }
 
 
@@ -179,6 +191,32 @@ def visible_project_ids(db: Session, user: User | None) -> set[str] | None:
     if user is None:
         return set()
     return set(db.scalars(select(ProjectMember.project_id).where(ProjectMember.user_id == user.id, ProjectMember.left_at.is_(None))))
+
+
+def ai_project_ids(db: Session, user: User | None) -> set[str] | None:
+    """The projects whose records AI answers / analyses may use for this user: visible AND `ai.context`.
+    None = every project (ADMIN). Never wider than visible_project_ids."""
+    if is_admin(user):
+        return None
+    if user is None:
+        return set()
+    return set(db.scalars(select(ProjectMember.project_id).where(ProjectMember.user_id == user.id, ProjectMember.left_at.is_(None),
+                                                                ProjectMember.project_role.in_(sorted(PERMISSIONS["ai.context"])))))
+
+
+# Role-based workspace: which workspace a project role opens, and which wins when a user has several (PM first).
+WORKSPACE_OF = {"PM": "PM", "PL": "PL", "TESTER": "QA", "DEVELOPER": "DEV", "MEMBER": "MEMBER"}
+WORKSPACE_ORDER = ("PM", "PL", "QA", "DEV", "MEMBER")
+
+
+def primary_workspace(user: User | None, roles: list[str]) -> str:
+    """The workspace shown when no project is chosen: the one of the role the user holds most often among their active
+    projects (ties: WORKSPACE_ORDER). Without any project: ADMIN / system PM → PM, system PL → PL, else MEMBER."""
+    spaces = [WORKSPACE_OF[r] for r in roles if r in WORKSPACE_OF]
+    if spaces:
+        return min(set(spaces), key=lambda w: (-spaces.count(w), WORKSPACE_ORDER.index(w)))
+    sr = system_role(user)
+    return "PM" if sr in ("ADMIN", "PM") else "PL" if sr == "PL" else "MEMBER"
 
 
 def filter_visible(db: Session, user: User | None, project_ids: list[str] | set[str]) -> list[str]:
