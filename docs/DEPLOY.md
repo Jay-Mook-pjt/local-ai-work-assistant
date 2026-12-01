@@ -99,7 +99,15 @@ scripts/switch-to-postgres.sh         # 앱 중지 → SQLite 백업 → 이전�
 새 마이그레이션은 표준 SQL만 쓰고 `PORTABLE = True`를 적거나, `migrations/postgresql/`에 같은 번호 파일을 둡니다. 둘 다 없으면 PostgreSQL에서는 적용을 거부합니다.
 같은 테스트 전체를 PostgreSQL로 돌리려면: `TEST_DATABASE_URL=postgresql+psycopg://lawa:…@127.0.0.1:5432/lawa_test .venv/bin/python -m pytest`
 
-## 6. Docker · Linux 서버 (만들지 않음)
+## 6. 동시 접속·AI 질의 (SI-M 측정, 2026-11-30)
+
+- 동시 10명(생각 시간 포함): p95 67ms, 최대 105ms. 생각 시간 없이 10명: 245요청/초, p95 90ms. 오류 0건. 결과: docs/test-reports/SI-M-summary.md
+- 로컬 LLM은 AI 질의에 한 번에 하나씩 답합니다. 10명이 동시에 물으면 마지막 사람은 약 3~4분 기다립니다(첫 답 16초, 중앙값 88초, 마지막 208초). 그동안 화면 조회는 느려지지 않습니다.
+- AI 질의 답변 한 건의 출력 상한: `CHAT_MAX_OUTPUT_TOKENS`(기본 2048). 넘으면 찾은 기록만 보여 주고 다음 질문으로 넘어갑니다. 회의 분석에는 상한이 없습니다.
+- 백엔드와 작업자는 동시에 시작해도 됩니다. DB 초기화·마이그레이션은 한 프로세스씩 합니다.
+- 폐쇄망 통합 테스트를 PostgreSQL로: `DB=postgres scripts/offline/run-offline-test.sh si_e2e`(검사: `offline_check`·`project_memory_e2e`·`project_intel_e2e`·`si_e2e`·`load_test`). 임시 DB `lawa_e2e_<시각>`를 만들어 쓰고 끝나면 덤프 후 지웁니다. 실행 중에는 앱이 멈춥니다.
+
+## 7. Docker · Linux 서버 (만들지 않음)
 
 - **이 Mac에는 Docker가 없고**, Docker(리눅스 컨테이너) 안에서는 Mac GPU(Metal)를 쓸 수 없어 MLX Whisper가 동작하지 않습니다. Mac mini는 launchd 네이티브 실행이 맞습니다.
 - 사내 Linux(GPU) 서버로 옮길 때 필요한 것:

@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     llm_temperature: float = 0.1
     llm_num_ctx: int = 16384
     llm_timeout_seconds: int = 900
+    # SI-M: output limit of one AI chat answer (observed max 412 tokens; a runaway answer once generated ~21,000 tokens
+    # for 15 minutes and every other question waited behind it). Meeting analysis has no limit (a merge can need 10k+).
+    chat_max_output_tokens: int = Field(default=2048, ge=256)
     llm_keep_alive: str = "2m"
     embedding_model: str = "bge-m3"  # PI-6: local Ollama embedding model (approved 2026-11-25)
     embedding_timeout_seconds: float = 120

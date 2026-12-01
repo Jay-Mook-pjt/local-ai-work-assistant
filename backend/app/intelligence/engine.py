@@ -11,11 +11,15 @@ here only calls both for one project, so callers do not mix up project scopes.
 
 from __future__ import annotations
 
+import hashlib
 import logging
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import select, text, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.intelligence.fingerprint import project_fingerprint
@@ -32,20 +36,72 @@ class IntelError(Exception):
         self.status_code = status_code
 
 
+# ---- one builder at a time (SI-M) -------------------------------------------------------------------------------
+# Several people opening the same project's intelligence page, or the worker re-deriving decision threads after a
+# meeting while someone looks at the page, used to rebuild the same derived rows at the same time: the second insert
+# of a cache row failed (UNIQUE intel_cache, HTTP 500, seen in the 2026-11-26 log and the SI-M load test) and two
+# rebuilds could both add the same decision threads / risk signals. Rebuilds of one project's derived data now take a
+# lock named after what they rebuild:
+#   PostgreSQL: pg_advisory_xact_lock in the caller's own transaction (API and worker processes alike; released at
+#               commit; PostgreSQL's deadlock detection sees it together with the row locks)
+#   SQLite:     an in-process lock (SQLite already lets one writer at a time; the worker is a separate process, so
+#               the cache write below also tolerates a row another process inserted first)
+_LOCKS: dict[str, threading.RLock] = {}
+_LOCKS_GUARD = threading.Lock()
+
+
+def _lock_key(name: str) -> int:
+    return int.from_bytes(hashlib.sha256(f"lawa:{name}".encode()).digest()[:8], "big", signed=True)
+
+
+@contextmanager
+def project_lock(db: Session, project_id: str, name: str) -> Iterator[None]:
+    """Serialises rebuilding `name` (snapshot, decision_threads, risks, …) of one project. Re-entrant."""
+    key = f"{project_id}:{name}"
+    db.flush()  # autoflush is off: the re-reads below (populate_existing) must not overwrite this session's own changes
+    if db.get_bind().dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _lock_key(key)})
+        yield
+        return
+    with _LOCKS_GUARD:
+        lock = _LOCKS.setdefault(key, threading.RLock())
+    with lock:
+        yield
+
+
+def _current(db: Session, project_id: str, kind: str) -> IntelCache | None:
+    # populate_existing: what another request committed while this one waited for the lock (expire_on_commit is off)
+    return db.scalar(select(IntelCache).where(IntelCache.project_id == project_id, IntelCache.kind == kind).execution_options(populate_existing=True))
+
+
+def store(db: Session, project_id: str, kind: str, fingerprint: str, payload: dict) -> None:
+    """Writes the cache row (insert or replace). A row inserted meanwhile by another process is replaced, not an error.
+    The caller commits."""
+    row = _current(db, project_id, kind)
+    if row is None:
+        try:
+            with db.begin_nested():
+                db.add(IntelCache(project_id=project_id, kind=kind, fingerprint=fingerprint, payload=payload))
+            return
+        except IntegrityError:
+            row = _current(db, project_id, kind)
+            if row is None:
+                raise
+    row.fingerprint, row.payload, row.hits, row.created_at = fingerprint, payload, 0, utcnow()
+
+
 def cached(db: Session, project_id: str, kind: str, build: Callable[[], dict], *, today: date | None = None, extra: str = "") -> tuple[dict, bool]:
     """Returns (payload, from_cache). Rebuilds when the project's data fingerprint (or `extra`, e.g. settings) changed."""
     fp = f"v{SNAPSHOT_VERSION}:{project_fingerprint(db, project_id, today)}" + (f":{extra}" if extra else "")
-    row = db.scalar(select(IntelCache).where(IntelCache.project_id == project_id, IntelCache.kind == kind))
-    if row is not None and row.fingerprint == fp:
-        row.hits += 1
+    with project_lock(db, project_id, kind):
+        row = _current(db, project_id, kind)  # after the lock: a concurrent request may just have built it
+        if row is not None and row.fingerprint == fp:
+            db.execute(update(IntelCache).where(IntelCache.id == row.id).values(hits=IntelCache.hits + 1))
+            db.commit()
+            return row.payload, True
+        payload = build()
+        store(db, project_id, kind, fp, payload)
         db.commit()
-        return row.payload, True
-    payload = build()
-    if row is None:
-        db.add(IntelCache(project_id=project_id, kind=kind, fingerprint=fp, payload=payload))
-    else:
-        row.fingerprint, row.payload, row.hits, row.created_at = fp, payload, 0, utcnow()
-    db.commit()
     return payload, False
 
 

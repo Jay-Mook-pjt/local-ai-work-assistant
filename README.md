@@ -446,6 +446,13 @@ scripts/offline/run-offline-test.sh project_memory_e2e               # 실제 �
 - **전환**: `scripts/switch-to-postgres.sh` — 앱 중지 → SQLite 백업 → 데이터 이전(빈 DB에만) → 테이블마다 행 수·모든 값 검증 → `.env` 변경(이전 파일 보관) → 앱 시작. 실패하면 `.env`를 바꾸지 않고 SQLite로 다시 시작합니다. 이전 도구만 따로: `python -m app.db.transfer`.
 - **백업·복원 미리보기**: PostgreSQL에서는 `pg_dump`로 백업하고, 미리보기는 임시 DB에 복원해 건수를 비교한 뒤 그 임시 DB를 지웁니다.
 
+## 통합 테스트 · 부하 (SI-M)
+
+결과 요약: [docs/test-reports/SI-M-summary.md](docs/test-reports/SI-M-summary.md)
+- **폐쇄망 E2E (PostgreSQL)**: `DB=postgres scripts/offline/run-offline-test.sh <검사>` — 실행마다 임시 DB `lawa_e2e_<시각>`를 만들고 끝나면 덤프 후 지웁니다(`KEEP_DB=1`이면 남김). `DB`를 비우면 `.env`가 쓰는 DB 종류를 따릅니다. 검사: `offline_check`, `project_memory_e2e`, `project_intel_e2e`, `si_e2e`(SI 프로젝트 전 과정·역할 6개), `load_test`(동시 10명).
+- **결과 (2026-11-30)**: SI 47/47, 부하 8/8, 폐쇄망 14/14, 메모리 33/33, 인텔리전스 41/41. 10명 동시 사용 p95 67ms, 스트레스 245요청/초 p95 90ms, 오류 0건.
+- **고친 것**: 분석 캐시 동시 생성 충돌(500), AI 답변 하나가 다른 질문을 15분 막던 문제(AI 질의 출력 상한 `CHAT_MAX_OUTPUT_TOKENS` 기본 2048), 백엔드·작업자 동시 시작 시 DB 초기화 충돌.
+
 ## 처음 설정
 
 ```bash
@@ -553,7 +560,7 @@ scripts/offline/run-offline-test.sh
 ```
 - macOS 샌드박스로 외부 연결과 DNS를 차단하고 localhost만 허용합니다. 그 안에서 별도 DB로 업로드 → STT → 화자 분리 → 회의록 → DOCX → 내부 SMTP → SQLite까지 실행하고, 외부 연결이 없는지 감시합니다.
 - 테스트 중에는 정상 서비스를 멈췄다가 끝나면 다시 시작합니다.
-- 최근 결과: 14/14, 외부 연결 0건.
+- 최근 결과(2026-11-30, PostgreSQL): 14/14, 외부 연결 0건. `DB=postgres`로 PostgreSQL 임시 DB에서 실행합니다(SI-M).
 
 ## 보안 원칙
 - 외부 AI API 미사용, 모든 음성·텍스트는 이 Mac에서만 처리
@@ -580,8 +587,14 @@ scripts/offline/run-offline-test.sh
 | 6-1 | 로컬 AI 폐쇄망 검증 | ✅ 완료 (Homebrew 도구 오프라인 설치는 미검증) |
 | 7 | 로컬 운영(launchd, 백업) | ✅ SI-L에서 준비 (launchd 등록은 사용자가 실행, docs/DEPLOY.md) |
 | 8 | 프로젝트 메모리 (8-1 ~ 8-8) | ✅ 완료 (의미 기반 검색은 PI-6에서 도입) |
+| SI-M | 통합 테스트(폐쇄망 E2E·동시 접속 부하·회귀) | ✅ 완료 (docs/test-reports/SI-M-summary.md) |
 
 ## 변경 이력
+- **SI-M 통합 테스트 · 부하**:
+  - 새 검사 `tests/integration/si_e2e.py`(SI 전 과정, 역할 6개, 권한·승인 거부 확인)·`load_test.py`(동시 10명, 캐시 경합, AI 대기열), 검사가 격리 DB를 읽기 전용으로 읽는 `testdb.py`(SQLite·PostgreSQL, 실제 DB는 거부). 하네스 `run-offline-test.sh`에 `DB=postgres`(임시 DB 생성·덤프·삭제)·`BACKUP_DIR` 격리 추가
+  - 고친 결함: (1) 프로젝트 분석 캐시·결정 흐름·위험 신호를 여러 요청이 동시에 다시 만들 때 충돌(500)·중복 가능 → 프로젝트·대상별 잠금(`engine.project_lock`), 충돌을 허용하는 캐시 저장. (2) AI 질의 답변 출력 상한(`CHAT_MAX_OUTPUT_TOKENS`, 기본 2048, 회의 분석은 제한 없음). (3) 백엔드·작업자 동시 시작 시 `init_db` 충돌 → 프로세스 사이 잠금
+  - DB 구조 변경 없음, 새 API·라이브러리 없음
+  - pytest: SQLite 615 통과(7 건너뜀), PostgreSQL 620 통과(2 건너뜀). vitest 89
 - **SI-L 운영 배포 · PostgreSQL**:
   - PostgreSQL 17(Homebrew) 설치, TCP 접속 비밀번호 필수(scram-sha-256), 앱 전용 역할 `lawa`. 드라이버 `psycopg[binary]` 3.2 추가(wheelhouse 포함)
   - SQLite·PostgreSQL 양쪽 지원: 연결 설정, 마이그레이션 실행기(데이터베이스별 마이그레이션, PostgreSQL 적용 전 `pg_dump`), 적용된 0001~0005의 PostgreSQL판, 문서 검색 색인, 관리 화면 백업·복원 미리보기, `BACKUP_DIR` 설정

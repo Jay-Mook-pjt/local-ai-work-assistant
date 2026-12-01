@@ -528,7 +528,7 @@ SI 프로젝트 1개의 WBS는 보통 수백~수천 개이므로 SQLite 재귀 �
 ### SI-L 운영 배포 · PostgreSQL — 완료 (2026-11-30)
 
 사용자 결정 (2026-11-30)
-- 범위: Mac mini 운영 배포 + **PostgreSQL 실제 전환**. Docker·Linux 파일은 만들지 않고 판단만 문서화(docs/DEPLOY.md §6).
+- 범위: Mac mini 운영 배포 + **PostgreSQL 실제 전환**. Docker·Linux 파일은 만들지 않고 판단만 문서화(docs/DEPLOY.md §7).
 - launchd: **파일과 스크립트만 만들고 등록은 사용자가 직접** 실행.
 - 정기 백업: 매일 03:00, **정기 백업만 30개 보관**(수동·업데이트 전 백업은 지우지 않음).
 
@@ -546,3 +546,23 @@ SI 프로젝트 1개의 WBS는 보통 수백~수천 개이므로 SQLite 재귀 �
 - 같은 테스트 전체를 두 DB에서: SQLite 601 통과, PostgreSQL 605 통과. PostgreSQL에서 처음 돌렸을 때 실패 90건의 원인은 세 가지였습니다: `intel_cache.fingerprint` 길이 초과 58건, 테스트가 SQLite 마이그레이션 파일·PRAGMA를 직접 쓰던 30건, SQLite를 전제한 테스트 기대값 2건(DB 주소 형식, 백업 파일 형식). 변이 20개 모두 검출.
 - 실제 앱: 모델 정의 변경(fingerprint)은 복사본에 두 번 적용해 변화 없음을 확인하고 백업(`meeting-before-si-l-…db`) 후 반영. 실제 앱은 아직 SQLite로 실행 중입니다(전환은 사용자 확인 후).
 
+
+### SI-M 통합 테스트 — 완료 (2026-11-30)
+
+사용자 결정 (2026-11-30)
+- 테스트 동안 실제 앱을 멈춤 · 동시 사용자 목표 **10명** · 폐쇄망 E2E는 **PostgreSQL만**(SQLite는 pytest 전체로 회귀 확인).
+
+설계
+- 하네스 `run-offline-test.sh`에 `DB=postgres`: 같은 서버·역할로 임시 DB `lawa_e2e_<시각>`를 만들고, 끝나면 덤프 후 삭제. 백업 폴더(`BACKUP_DIR`)도 테스트 폴더로 격리. 검사 코드는 `testdb.py`로 격리 DB를 읽기 전용으로만 읽음(실제 DB 이름·경로면 거부).
+- `si_e2e`: 관리자가 격리 DB에만 6명을 만들고, 각자 자기 로그인으로 SI 전 과정을 진행. 사람이 확정해야 하는 단계(영향 제안 확정, 승인, 보고서 확정, 메일 발송 확인)는 테스트가 그 역할로 직접 수행.
+- `load_test`: 1→5→10명(생각 시간 0.5~1.5초), 10명 스트레스, 캐시 경합(동시 시작 장벽), AI 대기열(10명 동시 질의 + 그동안 화면 조회 지연).
+
+고친 결함 (복사본에서 고치고 두 DB 전체 테스트 후 반영)
+- 분석 캐시·결정 흐름·위험 신호 동시 재구성: `engine.project_lock(db, project_id, 이름)` — PostgreSQL은 호출한 트랜잭션 안의 `pg_advisory_xact_lock`(API·작업자 모두, 행 잠금과 함께 교착 감지), SQLite는 프로세스 내 재진입 잠금. `engine.store`는 다른 프로세스가 먼저 넣은 행을 덮어씀. `decisions.rebuild`·`risk.sync`의 쓰기도 같은 잠금. 잠금 뒤 다시 읽을 때 `populate_existing`(세션 설정 `expire_on_commit=False` 때문).
+- AI 질의 출력 상한: `purpose == "chat"`에만 `num_predict = CHAT_MAX_OUTPUT_TOKENS`(2048). `done_reason == "length"`면 재시도 없이 오류 → 기존 처리대로 찾은 기록만 보여 줌.
+- `init_db` 프로세스 사이 잠금: PostgreSQL 세션 advisory lock(전용 연결), SQLite `flock`(DB 옆 `.<파일>.init-lock`).
+
+검증
+- 폐쇄망 5종(PostgreSQL): SI 47/47, 부하 8/8, 폐쇄망 14/14, 메모리 33/33, 인텔리전스 41/41. 첫 공식 실행에서 4종이 시작 단계에서 실패해 `init_db` 경합을 찾았고, 고친 뒤 다시 실행해 통과.
+- pytest SQLite 615 / PostgreSQL 620 통과, vitest 89, tsc·eslint 오류 없음. 새 테스트: 동시성 5, 출력 상한 8, 동시 시작 2.
+- 결과·수치·고치지 않은 발견: docs/test-reports/SI-M-summary.md

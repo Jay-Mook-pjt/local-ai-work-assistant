@@ -462,34 +462,37 @@ def detect(db: Session, project_id: str, today: date | None = None) -> tuple[lis
 def sync(db: Session, project_id: str, today: date | None = None) -> dict:
     """Writes the detected signals: same target → same row; no longer found → GONE; DISMISSED stays unless the level rose."""
     found, facts = detect(db, project_id, today)
-    existing = {r.signal_key: r for r in db.scalars(select(RiskSignal).where(RiskSignal.project_id == project_id))}
-    now = utcnow()
-    keep: set[str] = set()
-    for s, lv in found:
-        if s.key in keep:
-            continue
-        keep.add(s.key)
-        metrics = s.metrics | {"value": s.value, "subject": s.subject[:300], "undetermined": s.undetermined, "link": s.link}
-        r = existing.get(s.key)
-        if r is None:
-            db.add(RiskSignal(project_id=project_id, signal_key=s.key, signal_type=s.type, level=lv, target_type=s.target_type, target_ref=s.target_ref[:80],
-                              summary=s.summary, evidence=s.evidence, metrics=metrics, status="OPEN", first_seen=now, last_seen=now))
-            continue
-        dismissed_rank = (r.metrics or {}).get("dismissed_rank")
-        status = r.status
-        if status == "GONE":
-            status = "OPEN"
-        elif status == "DISMISSED" and dismissed_rank is not None and RANK[lv] > dismissed_rank:
-            status, dismissed_rank = "OPEN", None  # it got worse after the user dismissed it
-        if dismissed_rank is not None and status == "DISMISSED":
-            metrics["dismissed_rank"] = dismissed_rank
-            metrics["dismissed_by"] = (r.metrics or {}).get("dismissed_by")
-        r.level, r.summary, r.evidence, r.metrics, r.status, r.last_seen = lv, s.summary, s.evidence, metrics, status, now
-        r.target_type, r.target_ref = s.target_type, s.target_ref[:80]
-    for k, r in existing.items():
-        if k not in keep and r.status == "OPEN":
-            r.status, r.last_seen = "GONE", now
-    db.commit()
+    from app.intelligence import engine  # noqa: PLC0415
+
+    with engine.project_lock(db, project_id, "risks"):  # SI-M: one writer of the signals at a time (detect() may commit)
+        existing = {r.signal_key: r for r in db.scalars(select(RiskSignal).where(RiskSignal.project_id == project_id).execution_options(populate_existing=True))}
+        now = utcnow()
+        keep: set[str] = set()
+        for s, lv in found:
+            if s.key in keep:
+                continue
+            keep.add(s.key)
+            metrics = s.metrics | {"value": s.value, "subject": s.subject[:300], "undetermined": s.undetermined, "link": s.link}
+            r = existing.get(s.key)
+            if r is None:
+                db.add(RiskSignal(project_id=project_id, signal_key=s.key, signal_type=s.type, level=lv, target_type=s.target_type, target_ref=s.target_ref[:80],
+                                  summary=s.summary, evidence=s.evidence, metrics=metrics, status="OPEN", first_seen=now, last_seen=now))
+                continue
+            dismissed_rank = (r.metrics or {}).get("dismissed_rank")
+            status = r.status
+            if status == "GONE":
+                status = "OPEN"
+            elif status == "DISMISSED" and dismissed_rank is not None and RANK[lv] > dismissed_rank:
+                status, dismissed_rank = "OPEN", None  # it got worse after the user dismissed it
+            if dismissed_rank is not None and status == "DISMISSED":
+                metrics["dismissed_rank"] = dismissed_rank
+                metrics["dismissed_by"] = (r.metrics or {}).get("dismissed_by")
+            r.level, r.summary, r.evidence, r.metrics, r.status, r.last_seen = lv, s.summary, s.evidence, metrics, status, now
+            r.target_type, r.target_ref = s.target_type, s.target_ref[:80]
+        for k, r in existing.items():
+            if k not in keep and r.status == "OPEN":
+                r.status, r.last_seen = "GONE", now
+        db.commit()
     return facts
 
 
@@ -629,12 +632,9 @@ def write_summary(db: Session, project_id: str, chat=None) -> dict:
     text, refs = check_summary(result.summary, result.refs, inputs)
     payload = {"text": text, "refs": [next(i["id"] for i in inputs if i["ref"] == r) for r in refs], "model": model,
                "prompt_version": prompt_service.PROMPT_VERSIONS["risk_summary"], "created_at": utcnow().isoformat()}
-    h = signals_hash(rows)
-    row = db.scalar(select(IntelCache).where(IntelCache.project_id == project_id, IntelCache.kind == SUMMARY_KIND))
-    if row is None:
-        db.add(IntelCache(project_id=project_id, kind=SUMMARY_KIND, fingerprint=h, payload=payload))
-    else:
-        row.fingerprint, row.payload, row.created_at = h, payload, utcnow()
+    from app.intelligence import engine  # noqa: PLC0415
+
+    engine.store(db, project_id, SUMMARY_KIND, signals_hash(rows), payload)  # SI-M: tolerates a row stored meanwhile
     db.commit()
     return payload
 

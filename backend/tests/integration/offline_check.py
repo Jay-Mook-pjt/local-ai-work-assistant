@@ -12,7 +12,6 @@ and records every remote endpoint the sandboxed processes open.
 import json
 import os
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -22,6 +21,7 @@ from pathlib import Path
 
 import httpx
 
+from tests.integration import testdb
 from tests.integration.e2e import API, OLLAMA, client, REPORT_DIR, Check, fmt, grade, run_meeting, section_for_run, synthesize, write_report
 from tests.integration.scenarios import SCENARIOS
 
@@ -92,17 +92,17 @@ def main() -> int:
         maildir = DATA / "mailbox" / "new"
         checks.append(Check("이메일", "내부 SMTP 릴레이(localhost)로 발송", sent.status_code == 200 and any(maildir.iterdir()), f"HTTP {sent.status_code}, 수신 {len(list(maildir.iterdir()))}통"))
 
-    con = sqlite3.connect(DATA / "meeting.db")
+    q = lambda sql: testdb.rows(sql)[0][0]  # noqa: E731 — SI-M: the isolated SQLite file or PostgreSQL DB, read-only
     rows = {
-        "meetings": con.execute("select count(*) from meetings").fetchone()[0],
-        "transcripts": con.execute("select count(*) from transcripts").fetchone()[0],
-        "minutes": con.execute("select count(*) from meeting_minutes").fetchone()[0],
-        "documents": con.execute("select count(*) from documents").fetchone()[0],
-        "email_history": con.execute("select count(*) from email_history where status='SENT'").fetchone()[0],
+        "meetings": q("select count(*) from meetings"),
+        "transcripts": q("select count(*) from transcripts"),
+        "minutes": q("select count(*) from meeting_minutes"),
+        "documents": q("select count(*) from documents"),
+        "email_history": q("select count(*) from email_history where status='SENT'"),
     }
-    integrity = con.execute("pragma integrity_check").fetchone()[0]
-    con.close()
-    checks.append(Check("DB", "SQLite 저장·조회", all(rows.values()) and integrity == "ok", f"{rows}, integrity={integrity}"))
+    integrity = q("pragma integrity_check") if testdb.dialect() == "sqlite" else "n/a"
+    label = "SQLite" if testdb.dialect() == "sqlite" else "PostgreSQL"
+    checks.append(Check("DB", f"{label} 저장·조회", all(rows.values()) and integrity in ("ok", "n/a"), f"{rows}, integrity={integrity}"))
 
     watch.stop.set()
     watch.join()

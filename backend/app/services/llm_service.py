@@ -68,6 +68,11 @@ def _guard_local(model: str) -> None:
         raise LLMError(f"클라우드 모델({model})은 사용할 수 없습니다. 회의 내용은 이 Mac의 로컬 모델로만 처리합니다.")
 
 
+def output_limit(purpose: str) -> int | None:
+    """SI-M: num_predict for a purpose (only the AI chat answer has one)."""
+    return get_settings().chat_max_output_tokens if purpose == "chat" else None
+
+
 def chat_json(
     *,
     system: str,
@@ -91,6 +96,9 @@ def chat_json(
         "options": {"temperature": s.llm_temperature, "num_ctx": s.llm_num_ctx},
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
     }
+    limit = output_limit(purpose)
+    if limit:
+        body["options"]["num_predict"] = limit
     last_error = "unknown"
     for attempt in range(retries + 1):
         t0 = time.perf_counter()
@@ -123,6 +131,9 @@ def chat_json(
             tokens_per_second=round((data.get("eval_count") or 0) / (eval_ns / 1e9), 1),
         )
         content = (data.get("message") or {}).get("content", "")
+        if limit and data.get("done_reason") == "length":  # SI-M: cut off at the limit — retrying would only repeat it
+            _record(entry | stats.__dict__ | {"ok": False, "error": f"output limit {limit}", "output_preview": content[:300]})
+            raise LLMError(f"AI 답변이 {limit}토큰을 넘어 중단했습니다.")
         try:
             parsed = schema.model_validate_json(content)
         except ValidationError as exc:

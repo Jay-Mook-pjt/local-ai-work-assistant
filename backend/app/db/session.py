@@ -1,11 +1,13 @@
 """SQLAlchemy engine/session. Tables are added in PHASE 3."""
 
+import fcntl
 import json
 import logging
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-from sqlalchemy import create_engine, event
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -51,14 +53,45 @@ def get_db() -> Iterator[Session]:
         db.close()
 
 
+_INIT_LOCK_KEY = 0x6C617761_0001  # "lawa" + 1: pg_advisory_lock key of init_db
+
+
+@contextmanager
+def _init_lock() -> Iterator[None]:
+    """SI-M: one process at a time creates tables / applies migrations. The backend and the worker start together
+    (start.sh, launchd); on an empty or not-yet-migrated PostgreSQL database both used to run create_all and the
+    same migration at once and one of them failed at startup (UNIQUE pg_type / schema_version, seen in the SI-M
+    closed-network runs). PostgreSQL: a session advisory lock on its own connection. SQLite file: flock on a lock
+    file next to the database (the second process then finds everything done)."""
+    if engine.dialect.name == "postgresql":
+        with engine.connect() as conn:
+            conn.execute(text("SELECT pg_advisory_lock(:k)"), {"k": _INIT_LOCK_KEY})
+            try:
+                yield
+            finally:
+                conn.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _INIT_LOCK_KEY})
+        return
+    path = _sqlite_path(get_settings().resolved_database_url)
+    if path is None or str(path) in ("", ":memory:"):  # in-memory database: one process only
+        yield
+        return
+    with open(path.parent / f".{path.name}.init-lock", "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
 def init_db() -> None:
     import app.models  # noqa: F401, PLC0415  (registers tables on Base.metadata)
 
-    Base.metadata.create_all(bind=engine)
-    _add_missing_columns()
-    from app.db import migrate  # noqa: PLC0415
+    with _init_lock():
+        Base.metadata.create_all(bind=engine)
+        _add_missing_columns()
+        from app.db import migrate  # noqa: PLC0415
 
-    migrate.run(engine, _sqlite_path(get_settings().resolved_database_url))
+        migrate.run(engine, _sqlite_path(get_settings().resolved_database_url))
 
 
 def is_sqlite() -> bool:

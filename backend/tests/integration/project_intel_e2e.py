@@ -25,25 +25,23 @@ if not os.environ.get("OFFLINE_DATA_DIR"):
 
 import io
 import shutil
-import sqlite3
 import tempfile
 import time
 from pathlib import Path
 
 import httpx
 
+from tests.integration import testdb
 from tests.integration.e2e import Check, Sampler, _llm_calls_since, _llm_log_size, client, synthesize, wait_job, write_report
 from tests.integration.intel_scenarios import CONFLICT, DECOY, DOCS, REPEAT, SCHED
 from tests.integration.project_memory_e2e import PIDS, SANDBOXED, NetWatch, approve, has
 from tests.integration.scenarios import long_scenario
 
-DB_PATH = Path(os.environ["OFFLINE_DATA_DIR"]) / "meeting.db"
 DECOY_WORDS = ("변액", "오현우", "1월 5일")
 
 
-def db_rows(sql: str, *args) -> list[tuple]:
-    with sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True) as con:  # read-only look at the isolated test DB
-        return con.execute(sql, args).fetchall()
+def db_rows(sql: str) -> list[tuple]:
+    return testdb.rows(sql)  # SI-M: read-only, the isolated SQLite file or the throw-away PostgreSQL DB
 
 
 def wait_idle(timeout: float = 900) -> float:
@@ -299,8 +297,9 @@ def main() -> int:  # noqa: PLR0915 - one scripted user session
 
     # ---- measurements from the isolated DB ------------------------------------------------------------------------
     cache = db_rows("select kind, count(*), sum(hits) from intel_cache group by kind order by kind")
-    jobs = db_rows("select kind, count(*), round(avg((julianday(finished_at)-julianday(started_at))*86400),2), "
-                   "round(max((julianday(finished_at)-julianday(started_at))*86400),2), sum(status='FAILED') from background_jobs group by kind order by kind")
+    secs = testdb.seconds("started_at", "finished_at")
+    jobs = db_rows(f"select kind, count(*), round(cast(avg({secs}) as numeric), 2), round(cast(max({secs}) as numeric), 2), "
+                   "sum(case when status = 'FAILED' then 1 else 0 end) from background_jobs group by kind order by kind")
     emb_n = db_rows("select count(*) from embedding_cache")[0][0]
     perf.append("- 데이터 지문 캐시(intel_cache): " + ", ".join(f"{k} {n}개·재사용 {h or 0}회" for k, n, h in cache))
     perf.append("- 백그라운드 작업(종류: 건수·평균·최대·실패): " + "; ".join(f"{k}: {n}건 {a}s/{m}s 실패 {f}" for k, n, a, m, f in jobs))

@@ -217,11 +217,20 @@ def thread_view(db: Session, t: DecisionThread) -> tuple[list[DecisionThreadItem
 
 
 def rebuild(db: Session, project_id: str) -> dict[str, int]:
-    """Re-derives the project's threads. Keeps the user's certainty corrections and AI suggestions for unchanged sentences."""
+    """Re-derives the project's threads. Keeps the user's certainty corrections and AI suggestions for unchanged sentences.
+    SI-M: one rebuild of a project at a time (API requests and the worker alike, engine.project_lock)."""
+    from app.intelligence import engine  # noqa: PLC0415
+
+    with engine.project_lock(db, project_id, "decision_threads"):
+        return _rebuild(db, project_id)
+
+
+def _rebuild(db: Session, project_id: str) -> dict[str, int]:
     decs = _collect(db, project_id)
     groups = group(decs)
-    old_threads = {t.id: t for t in db.scalars(select(DecisionThread).where(DecisionThread.project_id == project_id))}
-    old_items = list(db.scalars(select(DecisionThreadItem).where(DecisionThreadItem.thread_id.in_(old_threads)))) if old_threads else []
+    old_threads = {t.id: t for t in db.scalars(select(DecisionThread).where(DecisionThread.project_id == project_id).execution_options(populate_existing=True))}
+    old_items = (list(db.scalars(select(DecisionThreadItem).where(DecisionThreadItem.thread_id.in_(old_threads)).execution_options(populate_existing=True)))
+                 if old_threads else [])
     keep_meta = {(i.source_ref, i.content): (i.certainty, i.values or {}) for i in old_items if (i.values or {}).get("by") in ("USER", "AI") or (i.values or {}).get("ai_checked")}
     first_of = {i.thread_id: i.source_ref for i in old_items if i.position == 0}
     by_first = {ref: old_threads[tid] for tid, ref in first_of.items() if tid in old_threads}
