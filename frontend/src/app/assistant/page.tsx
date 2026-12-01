@@ -6,18 +6,22 @@ import { useCurrentProject } from "@/components/layout/ProjectContext";
 import { EmptyState } from "@/components/ui";
 import { Suspense, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Icon } from "@/components/common/Icon";
-import { Alert, Badge, Button, ConfirmDialog, Loading, PageHeader, Spinner, cx } from "@/components/common/ui";
+import { Alert, Badge, Button, ConfirmDialog, Loading, PageHeader, cx } from "@/components/common/ui";
 import { ProjectSelect } from "@/components/project/ProjectPicker";
 import { useAsync } from "@/hooks/useAsync";
+import { useAnswerEvents } from "@/hooks/useAnswerEvents";
+import { Tabs } from "@/components/ui";
+import Link from "next/link";
 import { CitedText as AnswerText, SourceList as Sources } from "@/components/common/Cited";
-import { EXAMPLE_QUESTIONS } from "@/lib/chat";
+import { EndedAnswer, PendingAnswer, ProvenanceUnknown, WithheldAnswer } from "@/components/workspace/AiAnswer";
+import { EXAMPLE_QUESTIONS, SESSION_KINDS, contextLine, sessionKind, sessionsOfKind, type SessionKind } from "@/lib/chat";
 import { formatDateTime } from "@/lib/format";
 import { askQuestion, createChatSession, deleteChatSession, getChatSession, listChatSessions } from "@/services/chat";
 import type { ChatMessage, ChatSession } from "@/types/chat";
 
 const ID = /^[0-9a-f]{32}$/;
 
-function Answer({ m }: { m: ChatMessage }) {
+function Answer({ m, onChanged }: { m: ChatMessage; onChanged: () => void }) {
   const [focus, setFocus] = useState<string | null>(null);
   const showRef = (ref: string) => {
     setFocus(ref);
@@ -25,12 +29,12 @@ function Answer({ m }: { m: ChatMessage }) {
   };
   if (m.status === "PENDING")
     return (
-      <div className="muted flex items-center gap-2 text-sm">
-        <Spinner className="h-4 w-4" /> 기록을 찾고 답변을 만드는 중입니다… (이 Mac의 로컬 AI, 보통 수 초~1분)
-      </div>
+      <PendingAnswer m={m} onChanged={onChanged} hint="이 Mac의 로컬 AI가 답을 만듭니다(보통 수 초~1분). 화면을 떠나거나 새로고침해도 계속 만들어집니다." />
     );
-  if (m.status === "FAILED") return <Alert title="답변을 만들지 못했습니다.">{m.content}</Alert>;
+  if (m.status === "FAILED" || m.status === "CANCELLED") return <EndedAnswer m={m} onChanged={onChanged} />;
+  if (m.withheld_reason) return <WithheldAnswer reason={m.withheld_reason} />;
   const projects = m.scope?.projects ?? [];
+  const usedContext = contextLine(m.scope?.context);
   return (
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
@@ -42,6 +46,7 @@ function Answer({ m }: { m: ChatMessage }) {
         {m.mode === "RECORDS" && <Badge className="bg-surface-muted text-foreground-secondary">찾은 기록만 표시</Badge>}
         {m.mode === "RULE" && <Badge className="bg-surface-muted text-foreground-secondary">안내</Badge>}
         {m.insufficient && <Badge className="bg-warning-subtle text-warning-text">근거 부족</Badge>}
+        {m.provenance_unknown && <ProvenanceUnknown />}
         {projects.length > 0 && (
           <span className="muted">
             범위: {m.scope?.how === "ALL" ? `전체 프로젝트 (${projects.length})` : projects.map((p) => p.name).join(", ")}
@@ -50,6 +55,7 @@ function Answer({ m }: { m: ChatMessage }) {
           </span>
         )}
       </div>
+      {usedContext && <p className="mb-2 text-caption text-muted-foreground">{usedContext}</p>}
       <AnswerText text={m.content} onRef={showRef} />
       {m.general_knowledge && (
         <div className="mt-3 rounded-lg border border-dashed border-border-strong bg-surface-muted px-3 py-2 text-sm">
@@ -78,20 +84,28 @@ function Answer({ m }: { m: ChatMessage }) {
 }
 
 function Conversation({ id, onTitle }: { id: string; onTitle: () => void }) {
+  const liveRef = useRef(false); // PHASE 3: while the event stream is open, polling pauses
   const { data, error, setData, reload } = useAsync(() => getChatSession(id), [id], {
     pollMs: 1500,
-    shouldPoll: (d) => !!d?.messages.some((m) => m.status === "PENDING"),
+    shouldPoll: (d) => !liveRef.current && !!d?.messages.some((m) => m.status === "PENDING"),
   });
+  useAnswerEvents(id, data, setData, reload, liveRef);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const pending = !!data?.messages.some((m) => m.status === "PENDING");
   const count = data?.messages.length ?? 0;
+  const draft = data?.messages.at(-1)?.partial?.length ?? 0;
   useEffect(() => {
     // braces on purpose: scrollIntoView() returns a Promise in newer browsers, and an effect's return value is its cleanup
     end.current?.scrollIntoView({ block: "end" });
   }, [count, pending]);
+  useEffect(() => {
+    // PHASE 3: follow the draft as it grows — unless the user scrolled up to read something else
+    const el = end.current;
+    if (draft && el && el.getBoundingClientRect().top < window.innerHeight + 240) el.scrollIntoView({ block: "end" });
+  }, [draft]);
 
   const send = async (q: string) => {
     if (!q.trim() || !data) return;
@@ -126,7 +140,9 @@ function Conversation({ id, onTitle }: { id: string; onTitle: () => void }) {
     <div className="flex min-h-[60vh] flex-col">
       <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
         <span className="muted">범위:</span>
-        <Badge className="bg-surface-muted text-foreground-secondary">{data.project_name ?? "질문마다 자동 (전체 프로젝트)"}</Badge>
+        <Badge className="bg-surface-muted text-foreground-secondary">
+          {data.project_hidden ? "볼 수 없는 프로젝트 — 새 질문에는 답할 수 없습니다" : (data.project_name ?? "질문마다 자동 (전체 프로젝트)")}
+        </Badge>
       </div>
       <div className="flex-1 space-y-4">
         {data.messages.length === 0 && (
@@ -148,32 +164,43 @@ function Conversation({ id, onTitle }: { id: string; onTitle: () => void }) {
             </div>
           ) : (
             <div key={m.id} className="card max-w-full px-4 py-3">
-              <Answer m={m} />
+              <Answer m={m} onChanged={reload} />
             </div>
           ),
         )}
-        <div ref={end} />
+        {/* scroll-margin: the sticky question box below must not cover the newest answer */}
+        <div ref={end} className="scroll-mb-40" />
       </div>
-      <form onSubmit={submit} className="sticky bottom-0 mt-4 bg-surface pt-2">
-        {sendError && <Alert title="질문을 보내지 못했습니다.">{sendError}</Alert>}
-        <div className="flex items-end gap-2">
-          <textarea
-            className="field min-h-[44px] flex-1 resize-y"
-            rows={2}
-            maxLength={2000}
-            placeholder={pending ? "답변을 만드는 중입니다…" : "업무에 대해 질문하세요 (Enter 보내기, Shift+Enter 줄바꿈)"}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={onKey}
-            disabled={pending}
-            aria-label="질문"
-          />
-          <Button type="submit" icon="search" loading={sending} disabled={!text.trim() || pending}>
-            질문
-          </Button>
-        </div>
-        <p className="mt-1 text-caption text-muted-foreground">AI는 메일 발송·상태 변경·삭제를 하지 않습니다. 답변은 기록과 대조해 확인하세요.</p>
-      </form>
+      {data.context_type === "DEV" ? (
+        <p className="mt-4 rounded-lg bg-surface-muted px-3 py-2 text-small text-muted-foreground">
+          개발 지원 요청입니다. 새 요청은{" "}
+          <Link href="/dev" className="text-primary underline">
+            개발 지원
+          </Link>
+          에서 도구와 자료를 골라 보내세요.
+        </p>
+      ) : (
+        <form onSubmit={submit} className="sticky bottom-0 mt-4 bg-surface pt-2">
+          {sendError && <Alert title="질문을 보내지 못했습니다.">{sendError}</Alert>}
+          <div className="flex items-end gap-2">
+            <textarea
+              className="field min-h-[44px] flex-1 resize-y"
+              rows={2}
+              maxLength={2000}
+              placeholder={pending ? "답변을 만드는 중입니다…" : "업무에 대해 질문하세요 (Enter 보내기, Shift+Enter 줄바꿈)"}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={onKey}
+              disabled={pending}
+              aria-label="질문"
+            />
+            <Button type="submit" icon="search" loading={sending} disabled={!text.trim() || pending}>
+              질문
+            </Button>
+          </div>
+          <p className="mt-1 text-caption text-muted-foreground">AI는 메일 발송·상태 변경·삭제를 하지 않습니다. 답변은 기록과 대조해 확인하세요.</p>
+        </form>
+      )}
     </div>
   );
 }
@@ -217,7 +244,9 @@ function AssistantView() {
   const { data: sessions, error, reload, setData } = useAsync(() => listChatSessions(), []);
   const [confirm, setConfirm] = useState<ChatSession | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const active = current ?? sessions?.[0]?.id ?? null;
+  const [kind, setKind] = useState<SessionKind>("ALL");
+  const shown = sessions ? sessionsOfKind(sessions, kind) : undefined;
+  const active = current ?? shown?.[0]?.id ?? null;
 
   const remove = async () => {
     if (!confirm) return;
@@ -247,9 +276,24 @@ function AssistantView() {
             <h2 className="muted mb-1.5 text-xs font-semibold">대화 목록</h2>
             {error && <p className="text-xs text-danger-text">{error.message}</p>}
             {!sessions && !error && <Loading />}
+            {sessions && sessions.length > 0 && (
+              <Tabs<SessionKind>
+                variant="segmented"
+                label="대화 종류"
+                value={kind}
+                onChange={setKind}
+                className="mb-2 flex-wrap"
+                tabs={SESSION_KINDS.map((k) => ({
+                  id: k.id,
+                  label: k.label,
+                  count: sessionsOfKind(sessions, k.id).length,
+                }))}
+              />
+            )}
             {sessions && sessions.length === 0 && <p className="muted text-xs">아직 대화가 없습니다.</p>}
+            {sessions && sessions.length > 0 && shown?.length === 0 && <p className="muted text-xs">이 종류의 대화가 없습니다.</p>}
             <ul className="max-h-[50vh] space-y-0.5 overflow-y-auto">
-              {sessions?.map((s) => (
+              {shown?.map((s) => (
                 <li key={s.id} className="group flex items-center gap-1">
                   <button
                     type="button"
@@ -261,7 +305,8 @@ function AssistantView() {
                   >
                     <span className="block truncate">{s.title}</span>
                     <span className="block truncate text-caption text-muted-foreground">
-                      {s.project_name ?? "전체"} · {formatDateTime(s.updated_at)}
+                      {kind === "ALL" && sessionKind(s) !== "GENERAL" && `${sessionKind(s) === "DEV" ? "개발 지원" : "업무 패널"} · `}
+                      {s.project_hidden ? "볼 수 없는 프로젝트" : (s.project_name ?? "전체")} · {formatDateTime(s.updated_at)}
                     </span>
                   </button>
                   <button type="button" onClick={() => setConfirm(s)} className="rounded p-1 text-muted-foreground hover:text-danger-text" aria-label={`${s.title} 대화 삭제`} title="대화 삭제">

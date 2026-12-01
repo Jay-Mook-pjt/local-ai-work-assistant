@@ -193,11 +193,16 @@ def _project_source(pr: Project) -> Source:
     return Source("PROJECT", pr.id, pr.name, f"프로젝트: {pr.name} ({pr.project_code})", _clip(" · ".join(bits)), None, {"type": "project", "project_id": pr.id})
 
 
-def gather(db: Session, question: str, kinds: list[str], scope: u.Scope, p: u.Period, *, today: date | None = None) -> list[Source]:
-    """Records per project, in project order; numbered globally afterwards."""
+def gather(db: Session, question: str, kinds: list[str], scope: u.Scope, p: u.Period, *, today: date | None = None,
+           also: str | None = None) -> list[Source]:
+    """Records per project, in project order; numbered globally afterwards. `also` (conversational assistant PHASE 4):
+    the subject of the turn before, searched as well for a follow-up — in these projects only."""
     today = today or date.today()
     topic = u.topic(question, scope.projects)
     extra = u.topic_words(question, scope.projects)  # e.g. "반올림 관련 결정사항" → also search "반올림"
+    if also:
+        topic = f"{also} {topic}".strip()
+        extra = list(dict.fromkeys([*also.split(), *extra]))
     asks_closed = "완료된" in question or "끝난" in question or "완료한" in question
     sources: list[Source] = []
     cap = max(4, MAX_SOURCES // max(1, len(scope.projects)))  # every project in scope gets its share

@@ -25,7 +25,7 @@ import {
   Workflow,
   type LucideIcon,
 } from "lucide-react";
-import type { Workspace } from "@/types/si";
+import type { Permission, Workspace } from "@/types/si";
 
 // DESIGN.md §9.2 — information architecture of the sidebar. Routes are the existing ones; nothing is renamed.
 export type NavItem = {
@@ -38,6 +38,8 @@ export type NavItem = {
   adminOnly?: boolean;
   /** Shown in the menu of these workspaces only (role-based workspace PHASE 2); still reachable with ⌘K. */
   workspaces?: Workspace[];
+  /** Shown only to users who hold this permission (in the current project, else in any project) — assistant PHASE 1. */
+  perm?: Permission;
   keywords?: string;
 };
 export type NavGroup = { title?: string; items: NavItem[] };
@@ -59,7 +61,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { href: "/me", label: "내 업무 공간", icon: UserRound, match: (p) => p === "/me", keywords: "my workspace 개인" },
       { href: "/me/tasks", label: "내 업무", icon: ListTodo, match: starts("/me/tasks"), keywords: "my tasks 할일 보드 board" },
       { href: "/me/schedule", label: "내 일정", icon: CalendarDays, match: starts("/me/schedule"), keywords: "my schedule 일정 마감" },
-      { href: "/me/reports", label: "내 업무보고", icon: NotebookPen, match: starts("/me/reports"), keywords: "my report 일일 주간 업무보고 daily weekly" },
+      { href: "/me/reports", label: "내 업무보고", icon: NotebookPen, match: starts("/me/reports"), perm: "myreport.create", keywords: "my report 일일 주간 업무보고 daily weekly" },
     ],
   },
   {
@@ -76,7 +78,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     title: "엔지니어링",
     items: [
-      { href: "/dev", label: "개발 지원", icon: CodeXml, match: starts("/dev"), workspaces: BUILD, keywords: "development code 코드 리뷰 로그 오류 기술 환경 AI" },
+      { href: "/dev", label: "개발 지원", icon: CodeXml, match: starts("/dev"), workspaces: BUILD, perm: "ai.context", keywords: "development code 코드 리뷰 로그 오류 기술 환경 AI" },
       { href: "/quality", label: "테스트 · 품질", icon: FlaskConical, match: starts("/quality"), keywords: "test defect 결함 quality" },
       { href: "/documents", label: "지식 · 문서", icon: FileText, match: starts("/documents"), projectParam: true, keywords: "document 파일 knowledge 지식" },
     ],
@@ -86,9 +88,9 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: "/meetings", label: "회의록", icon: CalendarClock, match: starts("/meetings"), projectParam: true, keywords: "meeting minutes" },
       { href: "/deliverables", label: "산출물", icon: Package, match: starts("/deliverables"), keywords: "deliverable" },
-      { href: "/reports", label: "보고서", icon: FileChartColumn, match: starts("/reports"), workspaces: LEAD, keywords: "report" },
-      { href: "/workflow", label: "워크플로", icon: Workflow, match: starts("/workflow"), workspaces: LEAD, keywords: "workflow 승인" },
-      { href: "/emails", label: "메일", icon: Mail, match: starts("/emails"), workspaces: LEAD, keywords: "mail email" },
+      { href: "/reports", label: "보고서", icon: FileChartColumn, match: starts("/reports"), workspaces: LEAD, perm: "report.create", keywords: "report" },
+      { href: "/workflow", label: "워크플로", icon: Workflow, match: starts("/workflow"), workspaces: LEAD, perm: "workflow.run", keywords: "workflow 승인" },
+      { href: "/emails", label: "메일", icon: Mail, match: starts("/emails"), workspaces: LEAD, perm: "mail.send", keywords: "mail email" },
     ],
   },
   {

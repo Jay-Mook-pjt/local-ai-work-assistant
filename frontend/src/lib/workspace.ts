@@ -1,4 +1,4 @@
-import type { Access, Workspace } from "@/types/si";
+import type { Access, Permission, Workspace } from "@/types/si";
 
 // Role-based workspace (docs/role-workspace/PHASE0-analysis.md §6). One app: the workspace only decides which
 // menus and panels come first. Permissions are always checked by the backend, whatever the workspace.
@@ -23,7 +23,22 @@ export function resolveWorkspace(access: Access | null | undefined, viewAs: stri
   return { workspace: natural, overridden: false };
 }
 
-/** Menu entries shown in a workspace: items without `workspaces` are for everyone; admin-only items need ADMIN. */
-export function visibleIn<T extends { workspaces?: Workspace[]; adminOnly?: boolean }>(items: T[], workspace: Workspace, isAdmin: boolean): T[] {
-  return items.filter((i) => (!i.adminOnly || isAdmin) && (!i.workspaces || i.workspaces.includes(workspace)));
+/** Menu entries shown in a workspace: items without `workspaces` are for everyone; admin-only items need ADMIN; an item
+ *  with `perm` needs that permission among `perms` (the server's answer — current project, else any project). While
+ *  `perms` is unknown (loading) the permission is not checked; the backend refuses anyway. */
+export function visibleIn<T extends { workspaces?: Workspace[]; adminOnly?: boolean; perm?: Permission }>(
+  items: T[],
+  workspace: Workspace,
+  isAdmin: boolean,
+  perms?: readonly Permission[] | null,
+): T[] {
+  return items.filter(
+    (i) => (!i.adminOnly || isAdmin) && (!i.workspaces || i.workspaces.includes(workspace)) && (!i.perm || isAdmin || !perms || perms.includes(i.perm)),
+  );
+}
+
+/** The permissions the menu follows: those in the current project, else those in any project. */
+export function menuPermissions(access: Access | null | undefined): Permission[] | null {
+  if (!access) return null;
+  return access.permissions ?? access.permissions_any ?? null;
 }

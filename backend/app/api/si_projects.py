@@ -49,6 +49,9 @@ def my_access(db: DB, request: Request, project_id: Annotated[str | None, Query(
     out["projects"] = [{"project_id": pid, "project_code": code, "name": name, "project_role": role, "role_label": access.ROLE_LABEL.get(role, role),
                         "workspace": access.WORKSPACE_OF.get(role, "MEMBER")} for pid, code, name, role in rows]
     out["workspace"] = access.primary_workspace(u, [r[3] for r in rows])
+    # Conversational assistant PHASE 1: what the user may do in at least one project (the menu hides what they may do nowhere)
+    out["permissions_any"] = sorted(access.PERMISSIONS) if access.is_admin(u) else sorted({p for perm_list in
+                                                                                     (access.permissions(db, u, r[0]) for r in rows) for p in perm_list})
     if project_id:
         access.require(db, request, "project.view", project_id)
         role = access.project_role(db, u, project_id)

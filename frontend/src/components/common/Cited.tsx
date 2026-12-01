@@ -68,6 +68,7 @@ export function SourceList({ sources, content, focus }: { sources: ChatSource[];
                   <span className="muted">{s.project_name}</span>
                   {s.date && <span className="muted tabular-nums">{s.date}</span>}
                   {!s.cited && <span className="muted">(답변에 인용 안 됨)</span>}
+                  {s.gone && <span className="muted">(삭제된 기록)</span>}
                 </div>
                 <p className="mt-1 font-medium">
                   {href ? (

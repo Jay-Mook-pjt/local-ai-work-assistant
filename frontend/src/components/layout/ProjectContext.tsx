@@ -28,6 +28,23 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   const storedId = raw && ID.test(raw) ? raw : null;
   const [tick, setTick] = useState(0);
 
+  // the visible projects may change while the app is open (leaving a project): reload them when the window comes back
+  useEffect(() => {
+    let last = Date.now();
+    const again = () => {
+      if (document.visibilityState === "visible" && Date.now() - last > 30_000) {
+        last = Date.now();
+        setTick((t) => t + 1);
+      }
+    };
+    document.addEventListener("visibilitychange", again);
+    window.addEventListener("focus", again);
+    return () => {
+      document.removeEventListener("visibilitychange", again);
+      window.removeEventListener("focus", again);
+    };
+  }, []);
+
   useEffect(() => {
     if (onLoginPage()) return;
     let alive = true;

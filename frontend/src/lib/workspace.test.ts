@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ALL_NAV, NAV_FOOTER, NAV_GROUPS } from "@/components/layout/nav";
 import type { Access, Workspace } from "@/types/si";
-import { availableWorkspaces, resolveWorkspace, visibleIn } from "./workspace";
+import { availableWorkspaces, menuPermissions, resolveWorkspace, visibleIn } from "./workspace";
 
 const base: Access = { user_id: "u", username: "kim", system_role: "MEMBER", role_label: "구성원", can_create_project: false };
 const proj = (workspace: Workspace) => ({ project_id: workspace, project_code: workspace, name: workspace, project_role: "MEMBER" as const, role_label: "", workspace });
@@ -49,6 +49,18 @@ describe("menu per workspace", () => {
   it("shows development support to PM, PL and developers (PHASE 6)", () => {
     for (const w of ["PM", "PL", "DEV"] as Workspace[]) expect(shown(w)).toContain("/dev");
     for (const w of ["QA", "MEMBER"] as Workspace[]) expect(shown(w)).not.toContain("/dev");
+  });
+
+  it("hides what the server says the user may do nowhere (assistant PHASE 1)", () => {
+    const items = [...NAV_GROUPS.flatMap((g) => g.items), ...NAV_FOOTER];
+    const lead = visibleIn(items, "PL", false, ["project.view", "ai.context", "myreport.create"]).map((i) => i.href);
+    expect(lead).not.toContain("/reports"); // a PL workspace, but report.create in no project
+    expect(lead).toEqual(expect.arrayContaining(["/dev", "/me/reports", "/decisions"]));
+    expect(visibleIn(items, "DEV", false, ["project.view"]).map((i) => i.href)).not.toContain("/dev"); // no ai.context anywhere
+    expect(visibleIn(items, "PL", false, null).map((i) => i.href)).toContain("/reports"); // still loading: workspace rule only
+    expect(visibleIn(items, "MEMBER", true, []).map((i) => i.href)).toContain("/me/reports"); // ADMIN
+    expect(menuPermissions({ ...base, permissions: ["project.view"], permissions_any: ["project.view", "ai.context"] })).toEqual(["project.view"]);
+    expect(menuPermissions({ ...base, permissions_any: ["ai.context"] })).toEqual(["ai.context"]);
   });
 
   it("shows the admin screen to ADMIN only, in any workspace", () => {

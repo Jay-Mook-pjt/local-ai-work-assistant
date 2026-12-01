@@ -28,6 +28,7 @@ class ChatSessionOut(BaseModel):
     updated_at: datetime
     context_type: str | None = None  # PHASE 5: started from a work item's AI panel
     context_id: str | None = None
+    project_hidden: bool = False  # the conversation's project is no longer visible to the user (its name is not shown)
 
 
 class ChatMessageOut(BaseModel):
@@ -48,6 +49,16 @@ class ChatMessageOut(BaseModel):
     seconds: float | None
     created_at: datetime
     finished_at: datetime | None
+    # services/chat/visibility.py: withheld = made from records of a project the user can no longer see (content removed);
+    # provenance_unknown = stored before sources were recorded (shown, never reused as follow-up context)
+    withheld_reason: str | None = None
+    provenance_unknown: bool = False
+    # PHASE 2: answer state (status may also be CANCELLED)
+    stage: str | None = None  # QUEUED · SEARCH · GENERATE · VERIFY while PENDING
+    started_at: datetime | None = None
+    attempt: int | None = None
+    queue_ahead: int | None = None  # answers (of anyone) before this one while it waits
+    partial: str | None = None  # PHASE 3: a general explanation while the model writes it (a draft, not saved)
 
 
 class ChatSessionDetail(ChatSessionOut):

@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Badge, Button, Callout, Panel, Spinner, Textarea } from "@/components/ui";
 import { AiAnswer } from "@/components/workspace/AiAnswer";
+import { useAnswerEvents } from "@/hooks/useAnswerEvents";
 import { useAsync } from "@/hooks/useAsync";
 import { AI_PROMPTS } from "@/lib/workDetail";
 import { getChatSession } from "@/services/chat";
@@ -15,7 +16,12 @@ import { askWorkAi, getWorkAi } from "@/services/work";
 import type { WorkKind } from "@/types/workspace";
 
 function Conversation({ sessionId }: { sessionId: string }) {
-  const s = useAsync(() => getChatSession(sessionId), [sessionId], { pollMs: 1500, shouldPoll: (d) => !!d?.messages.some((m) => m.status === "PENDING") });
+  const liveRef = useRef(false); // PHASE 3: stage changes arrive over the event stream; polling is the fallback
+  const s = useAsync(() => getChatSession(sessionId), [sessionId], {
+    pollMs: 1500,
+    shouldPoll: (d) => !liveRef.current && !!d?.messages.some((m) => m.status === "PENDING"),
+  });
+  useAnswerEvents(sessionId, s.data, s.setData, s.reload, liveRef);
   const end = useRef<HTMLDivElement>(null);
   const count = s.data?.messages.length ?? 0;
   const last = s.data?.messages.at(-1)?.status;
@@ -33,7 +39,7 @@ function Conversation({ sessionId }: { sessionId: string }) {
           </p>
         ) : (
           <div key={m.id} className="rounded-md border border-border px-3 py-2.5">
-            <AiAnswer m={m} />
+            <AiAnswer m={m} onChanged={s.reload} />
           </div>
         ),
       )}

@@ -71,6 +71,8 @@ export interface Access {
   workspace?: Workspace;
   /** With ?project_id: the workspace of the user's role there (null when not a member and not ADMIN). */
   project_workspace?: Workspace | null;
+  /** Conversational assistant PHASE 1: permissions the user holds in at least one project (ADMIN: all) */
+  permissions_any?: Permission[];
 }
 
 export interface UserBrief {

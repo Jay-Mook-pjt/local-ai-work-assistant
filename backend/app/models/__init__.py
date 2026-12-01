@@ -611,6 +611,11 @@ class ChatMessage(Base):
     seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # Conversational assistant PHASE 2: where a PENDING answer is (QUEUED · SEARCH · GENERATE · VERIFY), when work started,
+    # and which attempt this is (a retry reuses the row). status may also be CANCELLED (stopped by the user).
+    stage: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    attempt: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 # ---- PHASE H: reports ------------------------------------------------------------------------

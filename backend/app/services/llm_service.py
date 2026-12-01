@@ -7,6 +7,8 @@ token counts and outcome — used to compare models and spot slow/failed calls.
 import json
 import logging
 import time
+from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from logging.handlers import RotatingFileHandler
 from typing import Any, TypeVar
@@ -20,8 +22,20 @@ log = logging.getLogger(__name__)
 T = TypeVar("T", bound=BaseModel)
 
 
+# Conversational assistant PHASE 2: set by whoever may stop the current call (a chat answer). While set, the call is
+# streamed from Ollama and checked between chunks; returning True closes the connection, which stops Ollama's generation.
+STOP_CHECK: ContextVar[Callable[[], bool] | None] = ContextVar("llm_stop_check", default=None)
+# PHASE 3: set by whoever shows the answer while it is written (a general-knowledge chat answer). While set, the call is
+# streamed and the hook gets the raw JSON text so far after every chunk. Never set for answers built from project records.
+ON_PARTIAL: ContextVar[Callable[[str], None] | None] = ContextVar("llm_on_partial", default=None)
+
+
 class LLMError(Exception):
     """User-facing LLM failure (connection, timeout, invalid output)."""
+
+
+class LLMCancelled(LLMError):
+    """The call was stopped on request (STOP_CHECK)."""
 
 
 @dataclass
@@ -105,11 +119,10 @@ def chat_json(
         entry: dict[str, Any] = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "model": model, "purpose": purpose, "attempt": attempt + 1, "prompt_chars": len(system) + len(user)}
         try:
             with httpx.Client(base_url=s.ollama_base_url, timeout=httpx.Timeout(s.llm_timeout_seconds, connect=5), transport=transport) as client:
-                r = client.post("/api/chat", json=body)
-            if r.status_code == 404:
-                raise LLMError(f"Ollama에 '{model}' 모델이 없습니다. 'ollama pull {model}'로 설치하거나 설정에서 다른 모델을 선택하세요.")
-            r.raise_for_status()
-            data = r.json()
+                data = _request(client, body, model, STOP_CHECK.get(), ON_PARTIAL.get())
+        except LLMCancelled as exc:
+            _record(entry | {"ok": False, "error": "cancelled", "seconds": round(time.perf_counter() - t0, 1)})
+            raise exc
         except LLMError as exc:
             _record(entry | {"ok": False, "error": str(exc)})
             raise
@@ -145,6 +158,49 @@ def chat_json(
         log.info("LLM %s: %s %.1fs (%d→%d tokens, %.1f tok/s)", purpose, model, stats.seconds, stats.prompt_tokens, stats.output_tokens, stats.tokens_per_second)
         return parsed, stats
     raise LLMError(f"LLM이 올바른 형식의 결과를 만들지 못했습니다 ({last_error}).")
+
+
+def _request(client: httpx.Client, body: dict[str, Any], model: str, stop: Callable[[], bool] | None,
+             partial: Callable[[str], None] | None = None) -> dict[str, Any]:
+    """One /api/chat call. Without a stop check or a partial hook: a single response (as before). With either: streamed, the
+    content chunks joined into the same shape as a single response, the hook told the text so far after each chunk, and
+    the connection closed as soon as the check says stop."""
+    if stop is None and partial is None:
+        r = client.post("/api/chat", json=body)
+        _check_status(r, model)
+        return r.json()
+    stop = stop or (lambda: False)
+    if stop():
+        raise LLMCancelled("중지했습니다.")
+    parts: list[str] = []
+    final: dict[str, Any] = {}
+    with client.stream("POST", "/api/chat", json=body | {"stream": True}) as r:
+        if r.status_code >= 400:
+            r.read()
+        _check_status(r, model)
+        for line in r.iter_lines():
+            if not line.strip():
+                continue
+            chunk = json.loads(line)
+            piece = (chunk.get("message") or {}).get("content", "")
+            parts.append(piece)
+            if piece and partial is not None:
+                try:
+                    partial("".join(parts))
+                except Exception:  # noqa: BLE001 — showing a draft must never break the answer
+                    log.exception("partial output hook failed")
+            if chunk.get("done"):
+                final = chunk
+                break
+            if stop():
+                raise LLMCancelled("중지했습니다.")  # leaving the block closes the connection: Ollama stops generating
+    return final | {"message": {"content": "".join(parts)}}
+
+
+def _check_status(r: httpx.Response, model: str) -> None:
+    if r.status_code == 404:
+        raise LLMError(f"Ollama에 '{model}' 모델이 없습니다. 'ollama pull {model}'로 설치하거나 설정에서 다른 모델을 선택하세요.")
+    r.raise_for_status()
 
 
 def installed_models(transport: httpx.BaseTransport | None = None) -> list[str]:

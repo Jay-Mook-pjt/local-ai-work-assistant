@@ -108,9 +108,9 @@ function NavLink({ item, active, collapsed, href, onNavigate }: { item: NavItem;
 }
 
 function SidebarView({ pathname, collapsed, onToggleCollapse, onNavigate }: Props & { pathname: string }) {
-  const { isAdmin, workspace, overridden, setViewAs } = useWorkspace();
+  const { isAdmin, workspace, overridden, setViewAs, perms } = useWorkspace();
   const { current } = useCurrentProject();
-  const groups = NAV_GROUPS.map((g) => ({ ...g, items: visibleIn(g.items, workspace, isAdmin) })).filter((g) => g.items.length);
+  const groups = NAV_GROUPS.map((g) => ({ ...g, items: visibleIn(g.items, workspace, isAdmin, perms) })).filter((g) => g.items.length);
   const href = (item: NavItem) => (item.projectParam && current ? `${item.href}?project=${current.id}` : item.href);
   return (
     <nav aria-label="주 메뉴" className="flex h-full flex-col">
@@ -153,7 +153,7 @@ function SidebarView({ pathname, collapsed, onToggleCollapse, onNavigate }: Prop
         ))}
       </div>
       <div className={cn("shrink-0 space-y-0.5 border-t border-border py-2", collapsed ? "px-2" : "px-3")}>
-        {visibleIn(NAV_FOOTER, workspace, isAdmin).map((item) => (
+        {visibleIn(NAV_FOOTER, workspace, isAdmin, perms).map((item) => (
           <NavLink key={item.href} item={item} href={item.href} active={item.match(pathname)} collapsed={collapsed} onNavigate={onNavigate} />
         ))}
         {onToggleCollapse && (

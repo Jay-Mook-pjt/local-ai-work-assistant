@@ -33,7 +33,17 @@ from app.services.chat import retrieval, understand as u, verify
 log = logging.getLogger(__name__)
 
 RECORD_CHARS = 9000  # whole <work_records> body (Korean ≈ 1.5 chars/token → well inside num_ctx)
-HISTORY_TURNS = 2
+HISTORY_TURNS = 2  # kept for reference: before PHASE 4 the last 2 turns, cut to 200 / 400 characters
+# Conversational assistant PHASE 4: the conversation inside a fixed budget — the newest turns in full, the ones before as
+# one line each. Records stay the larger share (RECORD_CHARS); both together stay well inside num_ctx 16384.
+HISTORY_CHARS = 3200
+RECENT_TURNS = 4
+RECENT_Q, RECENT_A = 300, 600
+EARLIER_TURNS = 10
+EARLIER_Q, EARLIER_A = 100, 100
+_REF_MARK = re.compile(r"\s*\[S\d+\]")
+# words that point back at the conversation ("그건 누가 맡았어?", "아까 말한 …")
+_REFERS_BACK = re.compile(r"(?:^|\s)(그|그건|그거|그게|그걸|그것|그중|그때|거기|해당|이전|아까|방금|앞서|위)(?=\s|$|[은는이가을를의에도요])")
 WEEKDAY = "월화수목금토일"
 KIND_KO = {u.STATUS: "진행 상황", u.TASKS: "업무", u.DECISIONS: "결정사항", u.ISSUES: "이슈", u.CHANGES: "일정 변경", u.SEARCH: "기록 검색",
            u.REPORT: "보고서 초안", u.GENERAL: "일반 질문", u.ACTION: "작업 요청"}
@@ -104,11 +114,59 @@ def _records_block(sources: list[retrieval.Source]) -> str:
     return "<work_records>\n" + "\n".join(lines) + "\n</work_records>"
 
 
-def _history_block(history: list[Turn]) -> str:
+def _plain(answer: str) -> str:
+    """An earlier answer without its citation numbers: [S3] then named another record than this turn's [S3]."""
+    return _REF_MARK.sub("", answer or "")
+
+
+def conversation_block(history: list[Turn]) -> tuple[str, dict]:
+    """The conversation for the prompt and what went into it ({recent, earlier}). The newest turns in full (shortened),
+    the ones before as a one-line digest, newest kept first when the budget runs out. Rebuilt for every answer from the
+    turns the user may still give to AI (store._history) — nothing is stored."""
     if not history:
-        return ""
-    body = "\n".join(f"사용자: {sanitize(t.question, 200)}\n비서: {sanitize(t.answer, 400)}" for t in history[-HISTORY_TURNS:])
-    return f"<conversation>\n{body}\n</conversation>\n"
+        return "", {"recent": 0, "earlier": 0}
+    recent = [f"사용자: {sanitize(t.question, RECENT_Q)}\n비서: {sanitize(_plain(t.answer), RECENT_A)}" for t in history[-RECENT_TURNS:]]
+    while len(recent) > 1 and sum(len(x) + 1 for x in recent) > HISTORY_CHARS * 3 // 4:
+        recent.pop(0)
+    left = HISTORY_CHARS - sum(len(x) + 1 for x in recent)
+    earlier: list[str] = []
+    for t in reversed(history[: len(history) - len(recent)][-EARLIER_TURNS:]):
+        line = f"- {sanitize(t.question, EARLIER_Q)} → {sanitize(_plain(t.answer), EARLIER_A)}"
+        if left - len(line) - 1 < 0:
+            break
+        earlier.insert(0, line)
+        left -= len(line) + 1
+    head = "이전 대화는 질문의 맥락을 알기 위한 것입니다. 사실과 근거 번호는 <work_records>에서만 가져오세요.\n"
+    body = (f"앞선 대화 요지(오래된 순):\n" + "\n".join(earlier) + "\n최근 대화:\n" if earlier else "") + "\n".join(recent)
+    return f"<conversation>\n{head}{body}\n</conversation>\n", {"recent": len(recent), "earlier": len(earlier)}
+
+
+def _history_block(history: list[Turn]) -> str:
+    return conversation_block(history)[0]
+
+
+# not a subject: pointing words, question words, and endings of a spoken verb ("맡았어", "됐어", "언제야", "말한")
+_NOT_TOPIC = re.compile(r"^(그|그건|그거|그게|그걸|그것|그중|그때|거기|해당|이전|아까|방금|앞서|위|누가|누구|언제|어디|왜|얼마|몇)|(어|야|지|니|까|요|한|던|냐)$"
+                        r"|^(에서|에게|으로|부터|까지|관련|하기|하는|해서|되는|대한|대해|어떻게)$")
+
+
+def subject_words(question: str, projects: list) -> list[str]:
+    words = [w for w in u.topic_words(question, projects) if len(w) >= 2 and not _NOT_TOPIC.search(w)]
+    return list(dict.fromkeys(words))
+
+
+def refers_back(question: str, projects: list) -> bool:
+    """A follow-up that needs the turn before to be searched: hardly a subject of its own ("그건 누가 맡았어?", "마감은
+    언제야?"). One with its own subject ("아까 말한 서버 증설은?") is searched with its own words."""
+    return len(subject_words(question, projects)) <= 1
+
+
+def topic_before(turn: Turn, projects: list) -> str:
+    """The subject of the turn before — its own words, or what it carried over itself (several follow-ups in a row)."""
+    own = subject_words(turn.question, projects)
+    if len(own) >= 2 or not (turn.scope or {}).get("topic"):
+        return " ".join(own)[:80]
+    return " ".join(dict.fromkeys([*own, *turn.scope["topic"].split()]))[:80]
 
 
 ROLE_FOCUS = {"개발자": "구현 방법·예외 처리·오류 원인", "테스트 담당": "테스트 관점·재현 조건·검증 기준", "PM": "일정·위험·결정 사항",
@@ -182,8 +240,13 @@ def answer(
     chat: Callable[..., tuple] | None = None,
     allowed: set[str] | None = None,
     context=None,
+    progress: Callable[[str], None] | None = None,
+    live: Callable[[str], None] | None = None,
+    history_excluded: int = 0,
 ) -> Reply:
-    """`allowed` (SI-K): the project ids the asking user may see (None = every project, ADMIN).
+    """`live` (conversational assistant PHASE 3): told the model's raw output while it is written — only for a general
+    question (kinds == [GENERAL], not a work item), whose explanation is general knowledge, never the user's records.
+    `allowed` (SI-K): the project ids the asking user may see (None = every project, ADMIN).
     `context` (role-based workspace PHASE 5, services/work_detail.Context): a work item's AI panel — its records come first
     and the conversation stays in its project (the session's project)."""
     today = today or date.today()
@@ -193,10 +256,16 @@ def answer(
         return Reply(ACTION_REPLY, "RULE", u.ACTION, {"how": "NONE", "projects": []})
     if context is not None and kinds == [u.GENERAL]:
         kinds = [u.SEARCH]  # about this work item: answered from its records, suggestions go to general_knowledge
+    last = history[-1] if history else None
+    # PHASE 4: "그 오류 원인은 뭐였지?" after a records question asks about those records, not for general knowledge
+    if kinds == [u.GENERAL] and last and _REFERS_BACK.search(question) and (last.scope or {}).get("kinds", [u.SEARCH]) != [u.GENERAL] \
+            and (last.scope or {}).get("how") not in (None, "NONE"):
+        kinds = [u.SEARCH]
 
     scope = u.scope(db, question, session_project_id, allowed)
-    # Follow-up without a project name ("그중 지연된 건?") keeps the projects the previous question named.
-    if scope.how == "ALL" and history and (prev := history[-1].scope) and prev.get("how") == "MENTIONED":
+    # Follow-up without a project name ("그중 지연된 건?") keeps the projects the previous question named — also after
+    # several follow-ups in a row (PHASE 4).
+    if scope.how == "ALL" and history and (prev := history[-1].scope) and prev.get("how") in ("MENTIONED", "FOLLOW_UP"):
         from app.models import Project  # noqa: PLC0415
 
         kept = [p for p in (db.get(Project, x["id"]) for x in prev.get("projects", [])) if p is not None and (allowed is None or p.id in allowed)]
@@ -204,6 +273,16 @@ def answer(
             scope = u.Scope(kept, "FOLLOW_UP")
     p = u.period(question, today)
     scope_info = scope.as_dict() | {"period": p.as_dict(), "kinds": kinds}
+    # PHASE 4: a follow-up also searches with the subject of the turn before ("그건 누가 맡았어?" → CheckMATE 오류),
+    # within this answer's projects only
+    # (not from a general-knowledge turn: "REST란?" says nothing about which records "그건" means)
+    follow = (bool(last) and context is None and kinds != [u.GENERAL] and scope.how != "MENTIONED"
+              and (last.scope or {}).get("kinds") != [u.GENERAL] and refers_back(question, scope.projects))
+    before = topic_before(last, scope.projects) if follow else ""
+    _, used_ctx = conversation_block(history)
+    if history or history_excluded:
+        scope_info["context"] = used_ctx | {"excluded": history_excluded, "follow_up": follow, "topic_from_before": before or None}
+    scope_info["topic"] = " ".join(dict.fromkeys([*subject_words(question, scope.projects), *before.split()]))[:80] or None
     notes = [scope.note] if scope.note else []
     if kinds == [u.REPORT]:
         notes.append("채팅 답변은 간단한 초안입니다. 버전 관리·DOCX/PDF 내보내기가 되는 정식 보고서 기능은 다음 단계(보고서)에서 제공합니다.")
@@ -218,7 +297,7 @@ def answer(
 
     if scope.foreign_only:
         return Reply(f"{scope.note} 다른 프로젝트를 물어보려면 범위를 바꾸거나 새 대화를 시작하세요.", "RULE", kinds[0], scope_info, insufficient=True)
-    sources = retrieval.gather(db, question, kinds, scope, p, today=today)
+    sources = retrieval.gather(db, question, kinds, scope, p, today=today, also=before or None)
     if context is not None:
         sources = with_context(context.sources, sources)
         scope_info["work"] = {"kind": context.kind_label, "title": context.title}
@@ -232,18 +311,28 @@ def answer(
         return Reply(records_only(sources) or "관련 기록이 없습니다.", "RECORDS", kinds[0], scope_info, src_dicts, notes=notes)
 
     model, _ = settings_service.llm_model(db)
+    if progress:  # PHASE 2: the records are found, the model writes now
+        progress("GENERATE")
     system = prompt_service.render("work_assist" if context is not None else "chat_system")
     user = _user_prompt(question, kinds, scope, p, sources, history, today, context)
     call = chat or registry.llm().chat_json
     t0 = time.perf_counter()
     try:
         schema = WorkAnswer if context is not None else GeneralAnswer if kinds == [u.GENERAL] else ChatAnswer
-        result, _stats = call(system=system, user=user, schema=schema, model=model, purpose="chat")
+        streams = live is not None and context is None and kinds == [u.GENERAL]
+        token = llm_service.ON_PARTIAL.set(live) if streams else None
+        try:
+            result, _stats = call(system=system, user=user, schema=schema, model=model, purpose="chat")
+        finally:
+            if token is not None:
+                llm_service.ON_PARTIAL.reset(token)
     except llm_service.LLMError as exc:
         log.warning("Chat LLM failed: %s", exc)
         notes.append(f"AI 답변을 만들지 못해 찾은 기록만 보여 드립니다: {exc}")
         return Reply(records_only(sources) or "관련 기록이 없습니다.", "RECORDS", kinds[0], scope_info, src_dicts, notes=notes)
     seconds = round(time.perf_counter() - t0, 1)
+    if progress:
+        progress("VERIFY")
 
     refs = {s.ref for s in sources}
     raw = re.sub(r"\[general_knowledge\]", "", result.answer or "", flags=re.IGNORECASE)

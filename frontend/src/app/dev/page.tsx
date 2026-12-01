@@ -4,12 +4,13 @@
 // technical environment, an optional work item and the project's documents / defects as cited records. Code and analyses are
 // suggestions only: nothing is run, nothing is written to a repository, setting or record. POST /api/dev/assist.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCurrentProject } from "@/components/layout/ProjectContext";
 import { ProjectSelect } from "@/components/project/ProjectPicker";
 import { Badge, Button, Callout, EmptyState, FormField, NativeSelect, PageHeader, Panel, Spinner, Tabs, Textarea } from "@/components/ui";
 import { AiAnswer } from "@/components/workspace/AiAnswer";
 import { TechEnvPanel } from "@/components/workspace/TechEnvPanel";
+import { useAnswerEvents } from "@/hooks/useAnswerEvents";
 import { useAsync } from "@/hooks/useAsync";
 import { DEV_MODES, MATERIAL_MAX, REQUEST_MAX, devError } from "@/lib/dev";
 import { formatDateTime } from "@/lib/format";
@@ -19,7 +20,12 @@ import { getMyWork } from "@/services/workspace";
 import type { DevMode } from "@/types/dev";
 
 function Result({ sessionId, onDone }: { sessionId: string; onDone: () => void }) {
-  const s = useAsync(() => getChatSession(sessionId), [sessionId], { pollMs: 1500, shouldPoll: (d) => !!d?.messages.some((m) => m.status === "PENDING") });
+  const liveRef = useRef(false); // PHASE 3: stage changes arrive over the event stream; polling is the fallback
+  const s = useAsync(() => getChatSession(sessionId), [sessionId], {
+    pollMs: 1500,
+    shouldPoll: (d) => !liveRef.current && !!d?.messages.some((m) => m.status === "PENDING"),
+  });
+  useAnswerEvents(sessionId, s.data, s.setData, s.reload, liveRef);
   const answer = s.data?.messages.find((m) => m.role === "assistant");
   const question = s.data?.messages.find((m) => m.role === "user");
   const status = answer?.status;
@@ -36,7 +42,13 @@ function Result({ sessionId, onDone }: { sessionId: string; onDone: () => void }
           <pre className="mt-2 max-h-64 overflow-auto font-mono text-caption break-words whitespace-pre-wrap">{question.content}</pre>
         </details>
       )}
-      {answer ? <AiAnswer m={answer} pendingText="기술 환경·문서·결함을 찾고 로컬 AI가 답을 만드는 중입니다… (보통 수십 초)" /> : null}
+      {answer ? (
+        <AiAnswer
+          m={answer}
+          onChanged={s.reload}
+          pendingText="기술 환경 · 문서 · 결함을 찾고 이 Mac의 로컬 AI가 답을 만듭니다(보통 수십 초). 화면을 떠나도 계속 만들어집니다."
+        />
+      ) : null}
     </Panel>
   );
 }
@@ -65,7 +77,14 @@ export default function DevPage() {
     const [work_kind, work_id] = work ? work.split(":") : [null, null];
     setBusy(true);
     try {
-      const r = await askDev({ project_id: projectId, mode, request: request.trim(), material, work_kind, work_id });
+      const r = await askDev({
+        project_id: projectId,
+        mode,
+        request: request.trim(),
+        material,
+        work_kind,
+        work_id,
+      });
       setSessionId(r.session_id);
       if (r.masked) setNotice(`비밀번호·키로 보이는 값 ${r.masked}개를 가리고 저장했습니다.`);
       history.reload();

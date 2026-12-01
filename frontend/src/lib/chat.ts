@@ -1,4 +1,4 @@
-import type { ChatSource, SourceLink } from "@/types/chat";
+import type { ChatSession, ChatSource, ConversationContext, SourceLink } from "@/types/chat";
 
 export type Segment = { kind: "text"; text: string } | { kind: "bold"; text: string } | { kind: "ref"; ref: string } | { kind: "unbacked"; text: string };
 
@@ -85,3 +85,33 @@ export const EXAMPLE_QUESTIONS = [
   "최근 변경된 일정이 있어?",
   "이번 주 주간업무보고 초안을 작성해줘",
 ];
+
+// ---- Conversational assistant PHASE 3: the /assistant list keeps the three kinds of conversations apart ----------------------
+
+export type SessionKind = "ALL" | "GENERAL" | "WORK" | "DEV";
+export const SESSION_KINDS: { id: SessionKind; label: string }[] = [
+  { id: "ALL", label: "전체" },
+  { id: "GENERAL", label: "일반" },
+  { id: "WORK", label: "업무 패널" },
+  { id: "DEV", label: "개발 지원" },
+];
+
+/** GENERAL = asked here · WORK = a work item's AI panel (WBS · task · defect · test) · DEV = development support. */
+export const sessionKind = (s: Pick<ChatSession, "context_type">): Exclude<SessionKind, "ALL"> =>
+  !s.context_type ? "GENERAL" : s.context_type === "DEV" ? "DEV" : "WORK";
+
+export const sessionsOfKind = <S extends Pick<ChatSession, "context_type">>(list: S[], kind: SessionKind): S[] =>
+  kind === "ALL" ? list : list.filter((s) => sessionKind(s) === kind);
+
+// ---- Conversational assistant PHASE 4: what an answer took from the conversation ----------------------------------------------
+
+/** "이전 대화 5턴 참고 · 1턴 제외(권한·범위)" — null when the answer used no conversation. */
+export function contextLine(c: ConversationContext | undefined | null): string | null {
+  if (!c) return null;
+  const used = c.recent + c.earlier;
+  const parts: string[] = [];
+  if (used) parts.push(`이전 대화 ${used}턴 참고${c.earlier ? ` (최근 ${c.recent}턴 전체 · ${c.earlier}턴 요지)` : ""}`);
+  if (c.excluded) parts.push(`${c.excluded}턴 제외(권한·범위)`);
+  if (c.follow_up && c.topic_from_before) parts.push(`이어서 찾은 주제: ${c.topic_from_before}`);
+  return parts.length ? parts.join(" · ") : null;
+}

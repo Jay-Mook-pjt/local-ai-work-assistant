@@ -233,7 +233,7 @@ def records_only(sources: list) -> str:
     return "\n".join(f"- {s.title}: {s.text} [{s.ref}]" for s in sources)
 
 
-def answer(db: Session, user: User, pr: Project, ask: Ask, *, chat=None):
+def answer(db: Session, user: User, pr: Project, ask: Ask, *, chat=None, progress=None):
     """Returns an orchestrator Reply (mode AI | RECORDS | RULE)."""
     from app.agents import chat_orchestrator as orch  # noqa: PLC0415
     from app.ai import registry  # noqa: PLC0415
@@ -260,6 +260,8 @@ def answer(db: Session, user: User, pr: Project, ask: Ask, *, chat=None):
     role_label = access.ROLE_LABEL.get(role) if role else ("관리자" if access.is_admin(user) else None)
     model, _ = settings_service.llm_model(db)
     call = chat or registry.llm().chat_json
+    if progress:  # conversational assistant PHASE 2
+        progress("GENERATE")
     t0 = time.perf_counter()
     try:
         result, _stats = call(system=prompt_service.render("dev_assist"), user=prompt(pr, ask, sources, role_label), schema=DevAnswer, model=model, purpose="chat")
@@ -267,6 +269,8 @@ def answer(db: Session, user: User, pr: Project, ask: Ask, *, chat=None):
         notes.append(f"AI 답변을 만들지 못해 찾은 기록만 보여 드립니다: {exc}")
         return orch.Reply(records_only(sources) or "관련 기록이 없습니다.", "RECORDS", ask.mode, scope, src_dicts, notes=notes)
     seconds = round(time.perf_counter() - t0, 1)
+    if progress:
+        progress("VERIFY")
     refs = {s.ref for s in sources}
     checked = verify.check(result.answer or "", refs, {s.ref: s.text for s in sources})
     notes += checked.notes

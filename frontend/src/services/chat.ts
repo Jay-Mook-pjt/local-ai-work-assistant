@@ -12,3 +12,6 @@ export const updateChatSession = (id: string, body: { title?: string; project_id
 export const deleteChatSession = (id: string) => request<void>(`/api/chat/sessions/${enc(id)}`, { method: "DELETE" });
 export const askQuestion = (id: string, content: string) =>
   request<{ question: ChatMessage; answer: ChatMessage }>(`/api/chat/sessions/${enc(id)}/messages`, { method: "POST", json: { content } });
+/** PHASE 2: stop my answer (waiting → never starts; writing → the model call is closed) / make a failed or stopped one again */
+export const cancelAnswer = (messageId: string) => request<ChatMessage>(`/api/chat/messages/${enc(messageId)}/cancel`, { method: "POST" });
+export const retryAnswer = (messageId: string) => request<ChatMessage>(`/api/chat/messages/${enc(messageId)}/retry`, { method: "POST" });
