@@ -71,9 +71,9 @@ export function SeverityBadge({ severity }: { severity: Severity }) {
 }
 
 function RunBar({ counts }: { counts: RunCounts }) {
-  const tone: Record<TestResultValue, string> = { PASS: "bg-emerald-500", FAIL: "bg-red-500", BLOCKED: "bg-amber-500", NOT_RUN: "bg-slate-300 dark:bg-slate-600" };
+  const tone: Record<TestResultValue, string> = { PASS: "bg-success", FAIL: "bg-danger", BLOCKED: "bg-warning", NOT_RUN: "bg-surface-muted" };
   return (
-    <div className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="img" aria-label={countsText(counts)}>
+    <div className="flex h-2 w-full overflow-hidden rounded-full bg-surface-muted" role="img" aria-label={countsText(counts)}>
       {segments(counts).map((s) => (
         <div key={s.key} className={tone[s.key]} style={{ width: `${s.pct}%` }} />
       ))}
@@ -119,7 +119,7 @@ const personBody = (prefix: string, value: string, name: string) => ({
 
 function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: string; tone?: string }) {
   return (
-    <div className="rounded-lg border border-slate-200 px-3 py-2 dark:border-slate-700">
+    <div className="rounded-lg border border-border px-3 py-2">
       <div className="muted text-xs">{label}</div>
       <div className={cx("text-xl font-semibold tabular-nums", tone)}>{value}</div>
       {hint && <div className="muted text-xs">{hint}</div>}
@@ -166,7 +166,7 @@ function Summary({ projectId, tick, onOpenDefect }: { projectId: string; tick: n
         <Stat
           label="미해결 결함"
           value={d.defects.open}
-          tone={d.defects.open_by_severity.CRITICAL ? "text-red-700 dark:text-red-400" : undefined}
+          tone={d.defects.open_by_severity.CRITICAL ? "text-danger-text" : undefined}
           hint={SEVERITIES.filter((x) => d.defects.open_by_severity[x]).map((x) => `${SEVERITY_LABEL[x]} ${d.defects.open_by_severity[x]}`).join(" · ") || "없음"}
         />
       </div>
@@ -223,7 +223,7 @@ function Summary({ projectId, tick, onOpenDefect }: { projectId: string; tick: n
               {d.defects.reopened.map((x) => (
                 <li key={x.id} className="flex flex-wrap items-center gap-2">
                   <Badge className={DEFECT_TONE.REOPENED}>재발생 {x.reopen_count}회</Badge>
-                  <button type="button" className="min-w-0 flex-1 text-left hover:text-indigo-600" onClick={() => onOpenDefect(x.id)}>
+                  <button type="button" className="min-w-0 flex-1 text-left hover:text-primary" onClick={() => onOpenDefect(x.id)}>
                     <b>{x.df_code}</b> {x.title}
                   </button>
                   <DefectBadge status={x.status} label={x.status_label} />
@@ -327,7 +327,7 @@ function CaseDialog({ projectId, id, members, canCreate, onClose, onSaved }: {
       footer={
         <>
           {c?.can.delete && (
-            <Button variant="ghost" className="mr-auto text-red-600" disabled={busy} onClick={() => void act(() => deleteCase(c.id), undefined, true)}>
+            <Button variant="ghost" className="mr-auto text-danger-text" disabled={busy} onClick={() => void act(() => deleteCase(c.id), undefined, true)}>
               삭제
             </Button>
           )}
@@ -363,7 +363,7 @@ function CaseDialog({ projectId, id, members, canCreate, onClose, onSaved }: {
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <ResultBadge result={c.latest_result} label={c.latest_result ? `최근 ${c.latest_result_label}` : "실행 전"} />
               {c.latest_run && <span className="muted text-xs">{c.latest_run} · {formatDateTime(c.latest_at ?? "")}</span>}
-              {c.status === "DEPRECATED" && <Badge className="bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">사용 안 함</Badge>}
+              {c.status === "DEPRECATED" && <Badge className="bg-surface-muted text-foreground-secondary">사용 안 함</Badge>}
             </div>
           )}
           <label className="block text-xs">
@@ -481,7 +481,7 @@ function CasesPanel({ projectId, members, manage, tick, onChanged }: { projectId
         <div className="overflow-x-auto">
           <table className="w-full min-w-[44rem] text-sm">
             <thead>
-              <tr className="muted border-b border-slate-200 text-left text-xs whitespace-nowrap dark:border-slate-700">
+              <tr className="muted border-b border-border text-left text-xs whitespace-nowrap">
                 <th className="py-1.5 pr-2 font-medium">번호</th>
                 <th className="py-1.5 pr-2 font-medium">케이스</th>
                 <th className="py-1.5 pr-2 font-medium">단계</th>
@@ -492,10 +492,10 @@ function CasesPanel({ projectId, members, manage, tick, onChanged }: { projectId
             </thead>
             <tbody>
               {list.data.map((c) => (
-                <tr key={c.id} className={cx("border-b border-slate-100 dark:border-slate-800", c.status === "DEPRECATED" && "opacity-60")}>
+                <tr key={c.id} className={cx("border-b border-border", c.status === "DEPRECATED" && "opacity-60")}>
                   <td className="py-1.5 pr-2 text-xs tabular-nums whitespace-nowrap">{c.tc_code}</td>
                   <td className="py-1.5 pr-2">
-                    <button type="button" className="text-left hover:text-indigo-600 dark:hover:text-indigo-400" onClick={() => setOpen({ id: c.id })}>
+                    <button type="button" className="text-left hover:text-primary" onClick={() => setOpen({ id: c.id })}>
                       {c.title}
                     </button>
                     {c.status === "DEPRECATED" && <span className="muted text-xs"> · 사용 안 함</span>}
@@ -548,7 +548,7 @@ function RecordControls({ disabled, onRecord, docs }: {
         </Button>
       </div>
       {pending && (
-        <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
+        <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-surface-muted p-2">
           <input
             className="field min-w-40 flex-1 py-1 text-xs"
             placeholder={pending === "PASS" ? "메모 (선택)" : `${RESULT_LABEL[pending]} 내용 (필수)`}
@@ -652,7 +652,7 @@ function RunDialog({ projectId, id, members, canCreate, onClose, onSaved, onDefe
       footer={
         <>
           {r?.can.delete && (
-            <Button variant="ghost" className="mr-auto text-red-600" disabled={busy} onClick={() => void act(async () => (await deleteRun(r.id), onClose()))}>
+            <Button variant="ghost" className="mr-auto text-danger-text" disabled={busy} onClick={() => void act(async () => (await deleteRun(r.id), onClose()))}>
               삭제
             </Button>
           )}
@@ -708,7 +708,7 @@ function RunDialog({ projectId, id, members, canCreate, onClose, onSaved, onDefe
           <>
             <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">{r.status_label}</Badge>
+                <Badge className="bg-surface-muted text-foreground-secondary">{r.status_label}</Badge>
                 <span className="muted text-xs">
                   {r.test_level_label}
                   {(r.planned_start || r.planned_end) && ` · ${r.planned_start ? formatDate(r.planned_start) : "?"} ~ ${r.planned_end ? formatDate(r.planned_end) : "?"}`}
@@ -728,18 +728,18 @@ function RunDialog({ projectId, id, members, canCreate, onClose, onSaved, onDefe
               {r.items.map((it) => {
                 const fail = it.latest.result === "FAIL" && it.latest.executed_at;
                 return (
-                  <div key={it.case.id} className="rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+                  <div key={it.case.id} className="rounded-lg border border-border p-2">
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <b className="tabular-nums">{it.case.tc_code}</b>
                       <span className="min-w-0 flex-1">{it.case.title}</span>
                       <ResultBadge result={it.latest.result} label={`${it.latest.result_label}${it.latest.executed_at ? ` (${it.latest.attempt}회차)` : ""}`} />
                       {it.attempts.filter((a) => a.executed_at).length > 1 && (
-                        <button type="button" className="text-xs text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => setExpanded(expanded === it.case.id ? null : it.case.id)}>
+                        <button type="button" className="text-xs text-primary hover:underline" onClick={() => setExpanded(expanded === it.case.id ? null : it.case.id)}>
                           이력 {it.attempts.filter((a) => a.executed_at).length}회
                         </button>
                       )}
                       {r.can.edit && !it.latest.executed_at && it.attempts.length === 1 && (
-                        <button type="button" className="muted text-xs hover:text-red-600" disabled={busy} onClick={() => void act(() => removeRunCase(r.id, it.case.id), "차수에서 뺐습니다.")}>
+                        <button type="button" className="muted text-xs hover:text-danger-text" disabled={busy} onClick={() => void act(() => removeRunCase(r.id, it.case.id), "차수에서 뺐습니다.")}>
                           빼기
                         </button>
                       )}
@@ -751,7 +751,7 @@ function RunDialog({ projectId, id, members, canCreate, onClose, onSaved, onDefe
                         {it.latest.evidence_document_id && (
                           <>
                             {" · 증적 "}
-                            <a href={downloadUrl(it.latest.evidence_document_id)} className="text-indigo-600 hover:underline dark:text-indigo-400">
+                            <a href={downloadUrl(it.latest.evidence_document_id)} className="text-primary hover:underline">
                               {it.latest.evidence_filename ?? "문서"}
                             </a>
                           </>
@@ -768,7 +768,7 @@ function RunDialog({ projectId, id, members, canCreate, onClose, onSaved, onDefe
                       </p>
                     )}
                     {expanded === it.case.id && (
-                      <ul className="mt-1 space-y-0.5 border-t border-slate-100 pt-1 text-xs dark:border-slate-800">
+                      <ul className="mt-1 space-y-0.5 border-t border-border pt-1 text-xs">
                         {it.attempts
                           .filter((a) => a.executed_at)
                           .map((a) => (
@@ -848,10 +848,10 @@ function RunsPanel({ projectId, members, manage, tick, onChanged, onDefect }: {
       <ul className="space-y-2">
         {list.data?.map((r: TestRun) => (
           <li key={r.id}>
-            <button type="button" className="w-full space-y-1 rounded-lg border border-slate-200 p-2 text-left hover:border-indigo-300 dark:border-slate-700" onClick={() => setOpen({ id: r.id })}>
+            <button type="button" className="w-full space-y-1 rounded-lg border border-border p-2 text-left hover:border-primary/40" onClick={() => setOpen({ id: r.id })}>
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <b>{r.name}</b>
-                <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">{r.status_label}</Badge>
+                <Badge className="bg-surface-muted text-foreground-secondary">{r.status_label}</Badge>
                 <span className="muted text-xs">
                   {r.test_level_label}
                   {r.planned_start && ` · ${formatDate(r.planned_start)}~${r.planned_end ? formatDate(r.planned_end) : ""}`} · 수행 {rate(r.executed_rate)} · {countsText(r.counts)}
@@ -961,7 +961,7 @@ export function DefectDialog({ projectId, id, preset, members, canCreate, onClos
       footer={
         <>
           {d?.can.delete && (
-            <Button variant="ghost" className="mr-auto text-red-600" disabled={busy} onClick={() => void act(() => deleteDefect(d.id), undefined, true)}>
+            <Button variant="ghost" className="mr-auto text-danger-text" disabled={busy} onClick={() => void act(() => deleteDefect(d.id), undefined, true)}>
               삭제
             </Button>
           )}
@@ -987,7 +987,7 @@ export function DefectDialog({ projectId, id, preset, members, canCreate, onClos
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <DefectBadge status={d.status} label={d.status_label} />
               <SeverityBadge severity={d.severity} />
-              {d.reopen_count > 0 && <span className="text-xs font-medium text-red-700 dark:text-red-400">재발생 {d.reopen_count}회</span>}
+              {d.reopen_count > 0 && <span className="text-xs font-medium text-danger-text">재발생 {d.reopen_count}회</span>}
               <span className="muted text-xs">
                 {d.created_by} 등록 · {formatDateTime(d.created_at)}
               </span>
@@ -1073,7 +1073,7 @@ export function DefectTable({ rows, onOpen, projectName }: { rows: Defect[]; onO
     <div className="overflow-x-auto">
       <table className="w-full min-w-[44rem] text-sm">
         <thead>
-          <tr className="muted border-b border-slate-200 text-left text-xs whitespace-nowrap dark:border-slate-700">
+          <tr className="muted border-b border-border text-left text-xs whitespace-nowrap">
             {projectName && <th className="py-1.5 pr-2 font-medium">프로젝트</th>}
             <th className="py-1.5 pr-2 font-medium">번호</th>
             <th className="py-1.5 pr-2 font-medium">결함</th>
@@ -1085,14 +1085,14 @@ export function DefectTable({ rows, onOpen, projectName }: { rows: Defect[]; onO
         </thead>
         <tbody>
           {rows.map((d) => (
-            <tr key={d.id} className="border-b border-slate-100 dark:border-slate-800">
+            <tr key={d.id} className="border-b border-border">
               {projectName && <td className="py-1.5 pr-2 text-xs">{projectName(d.project_id)}</td>}
               <td className="py-1.5 pr-2 text-xs tabular-nums whitespace-nowrap">{d.df_code}</td>
               <td className="py-1.5 pr-2">
-                <button type="button" className="text-left hover:text-indigo-600 dark:hover:text-indigo-400" onClick={() => onOpen(d)}>
+                <button type="button" className="text-left hover:text-primary" onClick={() => onOpen(d)}>
                   {d.title}
                 </button>
-                {d.reopen_count > 0 && <span className="text-xs text-red-700 dark:text-red-400"> · 재발생 {d.reopen_count}</span>}
+                {d.reopen_count > 0 && <span className="text-xs text-danger-text"> · 재발생 {d.reopen_count}</span>}
               </td>
               <td className="py-1.5 pr-2">
                 <SeverityBadge severity={d.severity} />
@@ -1177,7 +1177,7 @@ export function ProjectQualityTab({ projectId }: { projectId: string }) {
             aria-selected={sub === s.id}
             className={cx(
               "rounded-full px-3 py-1 text-sm",
-              sub === s.id ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700",
+              sub === s.id ? "bg-primary text-primary-foreground" : "bg-surface-muted text-foreground-secondary hover:bg-surface-muted",
             )}
             onClick={() => setSub(s.id)}
           >

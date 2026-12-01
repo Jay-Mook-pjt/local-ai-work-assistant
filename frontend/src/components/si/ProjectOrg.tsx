@@ -67,7 +67,7 @@ function Members({ pid, perms, onChanged }: { pid: string; perms: Permission[]; 
       {act.error && <Alert>{act.error}</Alert>}
       {loading && !data && <Loading />}
       {data && (
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+        <ul className="divide-y divide-border">
           {data.map((m) => (
             <li key={m.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
               <span className="min-w-24 font-medium">{m.display_name ?? m.username}</span>
@@ -86,7 +86,7 @@ function Members({ pid, perms, onChanged }: { pid: string; perms: Permission[]; 
                   ))}
                 </select>
               ) : (
-                <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">{m.role_label}</Badge>
+                <Badge className="bg-surface-muted text-foreground-secondary">{m.role_label}</Badge>
               )}
               <span className="muted min-w-0 flex-1 truncate text-xs">{m.responsibility ?? ""}</span>
               <span className="muted text-xs">{formatDate(m.joined_at)} 참여</span>
@@ -99,7 +99,7 @@ function Members({ pid, perms, onChanged }: { pid: string; perms: Permission[]; 
       )}
       {manage && (
         <form
-          className="mt-3 flex flex-wrap items-end gap-2 border-t border-slate-100 pt-3 dark:border-slate-800"
+          className="mt-3 flex flex-wrap items-end gap-2 border-t border-border pt-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (!form.user_id) return act.setError("추가할 사용자를 고르세요.");
@@ -175,11 +175,11 @@ function PhaseRow({ ph, current, edit, busy, onSave, onDelete }: { ph: Phase; cu
       <span className="text-xs tabular-nums">{ph[k] ? formatDate(ph[k]) : "-"}</span>
     );
   return (
-    <tr className={cx("border-t border-slate-100 align-middle dark:border-slate-800", current && "bg-indigo-50/60 dark:bg-indigo-500/10")}>
+    <tr className={cx("border-t border-border align-middle", current && "bg-primary-subtle/60")}>
       <td className="py-2 pr-2 text-xs whitespace-nowrap tabular-nums">{ph.seq}</td>
       <td className="py-2 pr-2 font-medium whitespace-nowrap">
         {ph.name}
-        {current && <Badge className="ml-1.5 bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300">현재</Badge>}
+        {current && <Badge className="ml-1.5 bg-primary-subtle text-primary">현재</Badge>}
       </td>
       <td className="py-2 pr-2">
         {edit ? (
@@ -272,7 +272,7 @@ function Phases({ pid, perms, onChanged }: { pid: string; perms: Permission[]; o
       )}
       {edit && data && (
         <form
-          className="mt-3 flex gap-2 border-t border-slate-100 pt-3 dark:border-slate-800"
+          className="mt-3 flex gap-2 border-t border-border pt-3"
           onSubmit={(e) => {
             e.preventDefault();
             if (!name.trim()) return act.setError("단계 이름을 입력하세요.");
@@ -317,7 +317,7 @@ function Closing({ p, perms, onChanged }: { p: Project; perms: Permission[]; onC
           <p>
             <b>{formatDateTime(p.closed_at)}</b>에 종료했습니다.
           </p>
-          {p.closing_note && <p className="rounded-lg bg-slate-50 p-3 whitespace-pre-wrap dark:bg-slate-800/60">{p.closing_note}</p>}
+          {p.closing_note && <p className="rounded-lg bg-surface-muted p-3 whitespace-pre-wrap">{p.closing_note}</p>}
           {allowed && (
             <Button variant="secondary" icon="refresh" loading={act.busy} onClick={() => void act.run(() => reopenProject(p.id))}>
               다시 진행

@@ -55,7 +55,7 @@ function ActionsTab() {
       {rows.length ? (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[44rem] text-left text-sm">
-            <thead className="muted border-b border-slate-200 text-xs dark:border-slate-800">
+            <thead className="muted border-b border-border text-xs">
               <tr>
                 <th className="py-2 pr-3 font-medium">업무</th>
                 <th className="py-2 pr-3 font-medium">담당자</th>
@@ -64,7 +64,7 @@ function ActionsTab() {
                 <th className="py-2 font-medium">상태</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+            <tbody className="divide-y divide-border">
               {rows.map((a) => (
                 <tr key={`${a.meeting_id}-${a.id}`} className="align-top">
                   <td className="py-3 pr-3">{a.task}</td>
@@ -75,7 +75,7 @@ function ActionsTab() {
                     <MaybeUnknown value={a.deadline} />
                   </td>
                   <td className="py-3 pr-3">
-                    <Link href={`/meetings/${a.meeting_id}`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+                    <Link href={`/meetings/${a.meeting_id}`} className="text-primary hover:underline">
                       {a.meeting_title}
                     </Link>
                     <p className="muted text-xs">{formatDate(a.meeting_date)}</p>
@@ -139,19 +139,19 @@ function EmailsTab() {
   if (!emails.length) return <EmptyState icon="mail" title="발송 이력이 없습니다." />;
   return (
     <Card>
-      <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+      <ul className="divide-y divide-border">
         {emails.map((e) => (
           <li key={e.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
             <div className="min-w-0 flex-1">
               <p className="truncate font-medium">{e.subject}</p>
               <p className="muted text-xs">
                 {formatDateTime(e.sent_at)} · {e.to.join(", ")} ·{" "}
-                <Link href={`/meetings/${e.meeting_id}`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+                <Link href={`/meetings/${e.meeting_id}`} className="text-primary hover:underline">
                   {meetings.find((m) => m.id === e.meeting_id)?.title ?? "삭제된 회의"}
                 </Link>
               </p>
             </div>
-            <Badge className={e.status === "SENT" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" : "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300"}>
+            <Badge className={e.status === "SENT" ? "bg-success-subtle text-success-text" : "bg-danger-subtle text-danger-text"}>
               {e.status === "SENT" ? "발송" : "실패"}
             </Badge>
           </li>

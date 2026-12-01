@@ -12,14 +12,14 @@ import type { CellItem } from "@/types/trace";
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const TYPE_TONE: Partial<Record<ObjType, string>> = {
-  REQUIREMENT: "fill-indigo-100 stroke-indigo-400 dark:fill-indigo-500/20",
-  WBS: "fill-sky-100 stroke-sky-400 dark:fill-sky-500/20",
-  TASK: "fill-cyan-100 stroke-cyan-400 dark:fill-cyan-500/20",
-  MEETING: "fill-amber-100 stroke-amber-400 dark:fill-amber-500/20",
-  DECISION: "fill-amber-50 stroke-amber-300 dark:fill-amber-500/10",
-  ISSUE: "fill-rose-100 stroke-rose-400 dark:fill-rose-500/20",
-  DELIVERABLE: "fill-emerald-100 stroke-emerald-400 dark:fill-emerald-500/20",
-  CHANGE_REQUEST: "fill-orange-100 stroke-orange-400 dark:fill-orange-500/20",
+  REQUIREMENT: "fill-primary-subtle stroke-primary",
+  WBS: "fill-info-subtle stroke-info",
+  TASK: "fill-neutral-subtle stroke-neutral",
+  MEETING: "fill-warning-subtle stroke-warning",
+  DECISION: "fill-warning-subtle stroke-warning/50",
+  ISSUE: "fill-danger-subtle stroke-danger",
+  DELIVERABLE: "fill-success-subtle stroke-success",
+  CHANGE_REQUEST: "fill-ai-subtle stroke-ai",
 };
 const PICK_TYPES: { type: ObjType; label: string }[] = [
   { type: "REQUIREMENT", label: "요구사항" },
@@ -32,10 +32,10 @@ const PICK_TYPES: { type: ObjType; label: string }[] = [
 
 function Rate({ label, value, sub, warn }: { label: string; value: string; sub: string; warn?: boolean }) {
   return (
-    <div className="rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
-      <p className="muted text-[11px]">{label}</p>
-      <p className={cx("text-lg font-semibold tabular-nums", warn && "text-amber-700 dark:text-amber-400")}>{value}</p>
-      <p className="muted text-[11px]">{sub}</p>
+    <div className="rounded-lg bg-surface-muted px-3 py-2">
+      <p className="muted text-caption">{label}</p>
+      <p className={cx("text-lg font-semibold tabular-nums", warn && "text-warning-text")}>{value}</p>
+      <p className="muted text-caption">{sub}</p>
     </div>
   );
 }
@@ -45,7 +45,7 @@ function Chips({ items, onPick }: { items: CellItem[]; onPick: (t: ObjType, id: 
   return (
     <div className="flex flex-col gap-0.5">
       {items.map((c) => (
-        <button key={`${c.type}${c.id}${c.relation}`} type="button" className="max-w-52 truncate text-left text-xs hover:text-indigo-600 dark:hover:text-indigo-400" title={`${c.type_label} · ${c.relation_label} · ${c.label}`} onClick={() => onPick(c.type, c.id)}>
+        <button key={`${c.type}${c.id}${c.relation}`} type="button" className="max-w-52 truncate text-left text-xs hover:text-primary" title={`${c.type_label} · ${c.relation_label} · ${c.label}`} onClick={() => onPick(c.type, c.id)}>
           <span className="muted">{c.type_label}</span> {c.label}
         </button>
       ))}
@@ -93,11 +93,11 @@ function Graph({ projectId, root, onRoot }: { projectId: string; root: { type: O
           {edges.length > 10 && " · 연결이 많아 관계 이름은 선에 마우스를 올리면 보입니다"}
         </span>
       </div>
-      <div className="overflow-auto rounded-lg border border-slate-200 dark:border-slate-700" style={{ maxHeight: 520 }}>
-        <svg width={width + pad * 2} height={height + pad * 2} role="img" aria-label="추적성 그래프" className="block text-slate-700 dark:text-slate-200">
+      <div className="overflow-auto rounded-lg border border-border" style={{ maxHeight: 520 }}>
+        <svg width={width + pad * 2} height={height + pad * 2} role="img" aria-label="추적성 그래프" className="block text-foreground-secondary">
           <defs>
             <marker id="trace-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-              <path d="M0,0 L8,4 L0,8 z" className="fill-slate-500" />
+              <path d="M0,0 L8,4 L0,8 z" className="fill-muted-foreground" />
             </marker>
           </defs>
           {edges.map((e, i) => {
@@ -111,9 +111,9 @@ function Graph({ projectId, root, onRoot }: { projectId: string; root: { type: O
             return (
               <g key={i}>
                 <title>{`${at.get(e.source)?.label} → ${e.relation_label} → ${at.get(e.target)?.label}`}</title>
-                <path d={path} className={cx("fill-none", e.approval_status === "PROPOSED" ? "stroke-amber-500" : e.origin === "SYSTEM" ? "stroke-slate-300 dark:stroke-slate-600" : "stroke-slate-500")} strokeWidth={1.3} strokeDasharray={e.approval_status === "PROPOSED" ? "4 3" : undefined} markerEnd="url(#trace-arrow)" />
+                <path d={path} className={cx("fill-none", e.approval_status === "PROPOSED" ? "stroke-warning" : e.origin === "SYSTEM" ? "stroke-border-strong" : "stroke-muted-foreground")} strokeWidth={1.3} strokeDasharray={e.approval_status === "PROPOSED" ? "4 3" : undefined} markerEnd="url(#trace-arrow)" />
                 {edges.length <= 10 && (
-                  <text x={(a.x + b.x) / 2 + (same ? 30 : 0)} y={(a.y + b.y) / 2 - 3} textAnchor="middle" className="fill-slate-500 text-[9px]">
+                  <text x={(a.x + b.x) / 2 + (same ? 30 : 0)} y={(a.y + b.y) / 2 - 3} textAnchor="middle" className="fill-muted-foreground text-[9px]">
                     {e.relation_label}
                   </text>
                 )}
@@ -123,8 +123,8 @@ function Graph({ projectId, root, onRoot }: { projectId: string; root: { type: O
           {placed.map((p) => (
             <g key={p.key} className="cursor-pointer" onClick={() => onRoot(p.type, p.id)}>
               <title>{`${p.type_label} · ${p.label}`}</title>
-              <rect x={pad + p.x} y={pad + p.y} width={NODE_W} height={NODE_H} rx={6} className={cx(TYPE_TONE[p.type] ?? "fill-slate-100 stroke-slate-400", p.key === rootKey && "stroke-2")} strokeWidth={p.key === rootKey ? 2 : 1} />
-              <text x={pad + p.x + 8} y={pad + p.y + 13} className="fill-slate-500 text-[9px]">
+              <rect x={pad + p.x} y={pad + p.y} width={NODE_W} height={NODE_H} rx={6} className={cx(TYPE_TONE[p.type] ?? "fill-surface-muted stroke-border-strong", p.key === rootKey && "stroke-2")} strokeWidth={p.key === rootKey ? 2 : 1} />
+              <text x={pad + p.x + 8} y={pad + p.y + 13} className="fill-muted-foreground text-[9px]">
                 {p.type_label}
               </text>
               <text x={pad + p.x + 8} y={pad + p.y + 26} className="fill-current text-[11px]">
@@ -225,7 +225,7 @@ export function ProjectTraceTab({ projectId }: { projectId: string }) {
                   <ul className="max-h-36 space-y-0.5 overflow-y-auto text-xs">
                     {(items as { id: string; label: string }[]).map((x) => (
                       <li key={x.id}>
-                        <button type="button" className="text-left hover:text-indigo-600" onClick={() => pick(type as ObjType, x.id)}>
+                        <button type="button" className="text-left hover:text-primary" onClick={() => pick(type as ObjType, x.id)}>
                           {x.label}
                         </button>
                       </li>
@@ -247,8 +247,8 @@ export function ProjectTraceTab({ projectId }: { projectId: string }) {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[64rem] text-sm">
                 <thead>
-                  <tr className="muted border-b border-slate-200 text-left text-xs whitespace-nowrap dark:border-slate-700">
-                    <th className="sticky left-0 min-w-56 bg-white py-1.5 pr-2 font-medium dark:bg-slate-900">요구사항</th>
+                  <tr className="muted border-b border-border text-left text-xs whitespace-nowrap">
+                    <th className="sticky left-0 min-w-56 bg-surface py-1.5 pr-2 font-medium">요구사항</th>
                     {m.columns.map((c) => (
                       <th key={c.key} className="py-1.5 pr-2 font-medium">
                         {c.label}
@@ -259,14 +259,14 @@ export function ProjectTraceTab({ projectId }: { projectId: string }) {
                 </thead>
                 <tbody>
                   {m.rows.map((r) => (
-                    <tr key={r.id} className={cx("border-b border-slate-100 align-top dark:border-slate-800", !r.counted && "opacity-70")}>
-                      <td className="sticky left-0 bg-white py-1.5 pr-2 dark:bg-slate-900">
-                        <button type="button" className="text-left hover:text-indigo-600 dark:hover:text-indigo-400" onClick={() => pick("REQUIREMENT", r.id)}>
+                    <tr key={r.id} className={cx("border-b border-border align-top", !r.counted && "opacity-70")}>
+                      <td className="sticky left-0 bg-surface py-1.5 pr-2">
+                        <button type="button" className="text-left hover:text-primary" onClick={() => pick("REQUIREMENT", r.id)}>
                           <span className="font-mono text-xs whitespace-nowrap">{r.req_code}</span> {r.title}
                         </button>
                         <div>
                           <Badge className={REQ_STATUS_TONE[r.status as ReqStatus]}>{REQ_STATUS_LABEL[r.status as ReqStatus]}</Badge>
-                          {r.counted && !r.cells.development.length && <span className="ml-1 text-[11px] text-amber-700 dark:text-amber-400">구현 연결 없음</span>}
+                          {r.counted && !r.cells.development.length && <span className="ml-1 text-caption text-warning-text">구현 연결 없음</span>}
                         </div>
                       </td>
                       {m.columns.map((c) => (
@@ -298,7 +298,7 @@ export function ProjectTraceTab({ projectId }: { projectId: string }) {
           {props.data && props.data.length === 0 && <p className="muted text-sm">확정을 기다리는 제안이 없습니다.</p>}
           <ul className="space-y-2 text-sm">
             {props.data?.map((p) => (
-              <li key={p.id} className="rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+              <li key={p.id} className="rounded-lg border border-border p-2">
                 <p>
                   <span className="muted text-xs">{p.source?.type_label}</span> {p.source?.label ?? "(없는 대상)"} <b className="text-xs">→ {p.relation_label} →</b>{" "}
                   <span className="muted text-xs">{p.target?.type_label}</span> {p.target?.label ?? "(없는 대상)"}
@@ -328,12 +328,12 @@ export function ProjectTraceTab({ projectId }: { projectId: string }) {
             <>
               <p className="muted mb-2 text-xs">저장된 연결 {integ.data.checked}개를 점검했습니다. 문제가 있는 연결은 화면에서 숨기며, 지우지 않고 보고만 합니다.</p>
               {integ.data.problems.length === 0 ? (
-                <p className="text-sm text-emerald-700 dark:text-emerald-400">문제 없음</p>
+                <p className="text-sm text-success-text">문제 없음</p>
               ) : (
                 <ul className="space-y-1 text-sm">
                   {integ.data.problems.map((p) => (
                     <li key={`${p.link_id}${p.side}`}>
-                      <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">{p.label}</Badge> {p.other_label ?? "?"} — {p.relation_label} — {p.type_label}
+                      <Badge className="bg-warning-subtle text-warning-text">{p.label}</Badge> {p.other_label ?? "?"} — {p.relation_label} — {p.type_label}
                     </li>
                   ))}
                 </ul>

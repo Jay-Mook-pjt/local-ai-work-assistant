@@ -7,9 +7,9 @@ export const BASIS_HINT: Record<Basis, string> = {
   AI: "로컬 AI의 추정입니다. 검증을 통과한 문장만 표시합니다.",
 };
 export const BASIS_TONE: Record<Basis, string> = {
-  RECORD: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400",
-  MINUTES: "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300",
-  AI: "bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300",
+  RECORD: "bg-surface-muted text-foreground-secondary",
+  MINUTES: "bg-info-subtle text-info-text",
+  AI: "bg-ai-subtle text-ai-text",
 };
 
 /** 0.333 → "33%"; null → "-" */

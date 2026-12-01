@@ -122,7 +122,7 @@ function NewMeetingForm() {
 
           <Card title="회의 안건">
             <RowListInput value={agenda} onChange={setAgenda} placeholder="예: 상품설명서 검증 진행사항" addLabel="안건 추가" />
-            {errors.agenda && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{errors.agenda}</p>}
+            {errors.agenda && <p className="mt-2 text-xs text-danger-text">{errors.agenda}</p>}
           </Card>
 
           <Card title="AI 추가 지시사항">
@@ -140,7 +140,7 @@ function NewMeetingForm() {
                   key={p}
                   type="button"
                   onClick={() => addPreset(p)}
-                  className="rounded-full border border-slate-300 px-3 py-1 text-xs text-slate-600 hover:border-indigo-400 hover:text-indigo-700 dark:border-slate-700 dark:text-slate-300 dark:hover:text-indigo-300"
+                  className="rounded-full border border-border-strong px-3 py-1 text-xs text-foreground-secondary hover:border-primary hover:text-primary"
                 >
                   + {p}
                 </button>
@@ -163,14 +163,14 @@ function NewMeetingForm() {
               />
             </Field>
             {projectId && (
-              <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+              <div className="mt-4 border-t border-border pt-4">
                 <ProjectContextSummary
                   projectId={projectId}
                   query={{ title, agenda: agenda.filter((a) => a.trim()), purpose, meeting_date: date || null }}
                   options={memoryOptions}
                   onOptionsChange={setMemoryOptions}
                 />
-                <div className="mt-4 border-t border-slate-200 pt-4 dark:border-slate-800">
+                <div className="mt-4 border-t border-border pt-4">
                   <p className="muted mb-2 text-xs">회의 전에 확인할 사항·미완료 업무·지난 결정을 모은 브리핑을 새 탭에서 봅니다. (입력 중인 내용은 유지됩니다)</p>
                   <QuickBriefingButton
                     projectId={projectId}
@@ -193,7 +193,7 @@ function NewMeetingForm() {
                 setDuration(null);
               }}
             />
-            {(fileError || errors.audio) && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{fileError ?? errors.audio}</p>}
+            {(fileError || errors.audio) && <p className="mt-2 text-xs text-danger-text">{fileError ?? errors.audio}</p>}
           </Card>
 
           <Card title="생성">

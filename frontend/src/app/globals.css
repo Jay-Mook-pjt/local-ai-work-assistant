@@ -1,37 +1,257 @@
 @import "tailwindcss";
 
-/* Class-based dark mode (html.dark), toggled by ThemeToggle. */
+/* Design tokens — DESIGN.md §2 (colours), §3 (type), §5 (radius), §6 (elevation). Screens use the token classes
+   (bg-surface, text-muted-foreground, border-border, bg-primary, bg-success-subtle text-success-text …), never raw
+   palette values or dark: variants. Class-based dark mode (html.dark), toggled by ThemeToggle. */
 @custom-variant dark (&:where(.dark, .dark *));
-
-@theme inline {
-  --font-sans: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
-}
 
 :root {
   color-scheme: light;
+  --background: #f8f9fb;
+  --surface: #ffffff;
+  --surface-muted: #f1f4f8;
+  --surface-raised: #ffffff;
+  --foreground: #182337;
+  --foreground-secondary: #475569;
+  --muted-foreground: #5e6c82; /* #64748b (spec Muted) is 4.31:1 on surface-muted; this keeps AA on every surface (PHASE 8) */
+  --border: #e2e8f0;
+  --border-strong: #cbd5e1;
+  --primary: #3349a7;
+  --primary-foreground: #ffffff;
+  --primary-hover: #2a3d8f;
+  --primary-subtle: #ebeef9;
+  --focus-ring: rgb(51 73 167 / 0.45);
+  --overlay: rgb(11 15 23 / 0.45);
+
+  --success: #16845d;
+  --success-text: #12714f;
+  --success-subtle: #e8f5ef;
+  --warning: #b7791f;
+  --warning-text: #8a5a0f;
+  --warning-subtle: #fdf3e1;
+  --danger: #c34c4c;
+  --danger-text: #a93f3f;
+  --danger-subtle: #fbecec;
+  --danger-foreground: #ffffff;
+  --info: #2f6fb5;
+  --info-text: #285f9c;
+  --info-subtle: #eaf2fb;
+  --ai: #6a4fb3;
+  --ai-text: #5b43a0;
+  --ai-subtle: #f1edfa;
+  --neutral: #64748b;
+  --neutral-text: #475569;
+  --neutral-subtle: #f1f4f8;
+
+  --shadow-1: 0 1px 2px rgb(16 24 40 / 0.06), 0 4px 12px rgb(16 24 40 / 0.08);
+  --shadow-2: 0 8px 24px rgb(16 24 40 / 0.14), 0 2px 6px rgb(16 24 40 / 0.08);
 }
+
 :root.dark {
   color-scheme: dark;
+  --background: #0b0f17;
+  --surface: #111723;
+  --surface-muted: #182032;
+  --surface-raised: #161e2e;
+  --foreground: #e6eaf2;
+  --foreground-secondary: #b6c1d2;
+  --muted-foreground: #94a3b8;
+  --border: #263248;
+  --border-strong: #344158;
+  --primary: #7b8fea;
+  --primary-foreground: #0b0f17;
+  --primary-hover: #93a4f0;
+  --primary-subtle: #172042;
+  --focus-ring: rgb(123 143 234 / 0.55);
+  --overlay: rgb(0 0 0 / 0.55);
+
+  --success: #43c08f;
+  --success-text: #43c08f;
+  --success-subtle: #10291f;
+  --warning: #e3aa4f;
+  --warning-text: #e3aa4f;
+  --warning-subtle: #2c2110;
+  --danger: #ec7a7a;
+  --danger-text: #ec7a7a;
+  --danger-subtle: #2e1517;
+  --danger-foreground: #0b0f17;
+  --info: #6fa8ea;
+  --info-text: #6fa8ea;
+  --info-subtle: #122236;
+  --ai: #a994f2;
+  --ai-text: #a994f2;
+  --ai-subtle: #1e1832;
+  --neutral: #94a3b8;
+  --neutral-text: #b6c1d2;
+  --neutral-subtle: #182032;
+
+  /* dark: height comes from surface-raised + border, not shadows (DESIGN.md §6) */
+  --shadow-1: 0 0 0 1px var(--border);
+  --shadow-2: 0 0 0 1px var(--border-strong);
 }
 
-body {
-  @apply bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100;
-  font-family: var(--font-sans);
+@theme inline {
+  --color-background: var(--background);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-raised: var(--surface-raised);
+  --color-foreground: var(--foreground);
+  --color-foreground-secondary: var(--foreground-secondary);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-subtle: var(--primary-subtle);
+  --color-overlay: var(--overlay);
+  --color-success: var(--success);
+  --color-success-text: var(--success-text);
+  --color-success-subtle: var(--success-subtle);
+  --color-warning: var(--warning);
+  --color-warning-text: var(--warning-text);
+  --color-warning-subtle: var(--warning-subtle);
+  --color-danger: var(--danger);
+  --color-danger-text: var(--danger-text);
+  --color-danger-subtle: var(--danger-subtle);
+  --color-danger-foreground: var(--danger-foreground);
+  --color-info: var(--info);
+  --color-info-text: var(--info-text);
+  --color-info-subtle: var(--info-subtle);
+  --color-ai: var(--ai);
+  --color-ai-text: var(--ai-text);
+  --color-ai-subtle: var(--ai-subtle);
+  --color-neutral: var(--neutral);
+  --color-neutral-text: var(--neutral-text);
+  --color-neutral-subtle: var(--neutral-subtle);
+
+  --font-sans: var(--font-pretendard), -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* type scale (DESIGN.md §3) — the only sizes screens use */
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-small: 13px;
+  --text-small--line-height: 19px;
+  --text-body: 14px;
+  --text-body--line-height: 21px;
+  --text-heading: 16px;
+  --text-heading--line-height: 24px;
+  --text-title: 20px;
+  --text-title--line-height: 28px;
+  --text-display: 24px;
+  --text-display--line-height: 32px;
+
+  --shadow-elevation-1: var(--shadow-1);
+  --shadow-elevation-2: var(--shadow-2);
 }
 
-/* Shared form control look */
+/* radius (DESIGN.md §5): xs 4 · sm 6 · md 8; larger legacy radii are capped at 8 */
+@theme {
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 8px;
+  --radius-xl: 8px;
+  --radius-2xl: 8px;
+  --radius-3xl: 8px;
+}
+
+/* ---- Legacy palette bridge (transition only, PHASE 2 → 7) --------------------------------------------------------
+   Screens written before the renewal use Tailwind palette classes directly (≈1,700 places). Until each screen is
+   moved to the token classes, the palette steps they use point at the design system's colours, so old and new
+   screens look the same. Remove this block when the check in DESIGN.md §14 reports no palette classes left. */
+@theme {
+  --color-indigo-50: #eef1fa;
+  --color-indigo-100: #dde3f5;
+  --color-indigo-200: #bcc7eb;
+  --color-indigo-300: #94a4dd;
+  --color-indigo-400: #7b8fea;
+  --color-indigo-500: #4a62be;
+  --color-indigo-600: #3349a7;
+  --color-indigo-700: #2a3d8f;
+  --color-indigo-800: #233274;
+  --color-indigo-900: #1d2a5e;
+  --color-indigo-950: #131b3d;
+
+  --color-slate-50: #f8f9fb;
+  --color-slate-100: #f1f4f8;
+  --color-slate-900: #182337;
+  --color-slate-950: #0b0f17;
+
+  --color-emerald-50: #e8f5ef;
+  --color-emerald-500: #16845d;
+  --color-emerald-600: #16845d;
+  --color-emerald-700: #12714f;
+  --color-red-50: #fbecec;
+  --color-red-500: #c34c4c;
+  --color-red-600: #c34c4c;
+  --color-red-700: #a93f3f;
+  --color-amber-50: #fdf3e1;
+  --color-amber-500: #b7791f;
+  --color-amber-600: #b7791f;
+  --color-amber-700: #8a5a0f;
+  --color-sky-50: #eaf2fb;
+  --color-sky-600: #2f6fb5;
+  --color-sky-700: #285f9c;
+  --color-violet-50: #f1edfa;
+  --color-violet-600: #6a4fb3;
+  --color-violet-700: #5b43a0;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  body {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--primary-subtle);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Shared form control look (kept for screens not yet on components/ui) */
 @utility field {
-  @apply w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400
-    focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 focus:outline-none
-    disabled:cursor-not-allowed disabled:opacity-60
-    dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500;
+  @apply h-8 w-full rounded-sm border border-border-strong bg-surface px-2.5 text-body text-foreground placeholder:text-muted-foreground
+    focus:border-primary focus:ring-2 focus:ring-[var(--focus-ring)] focus:outline-none
+    disabled:cursor-not-allowed disabled:opacity-60;
+}
+/* textarea / multi-line selects keep their own height */
+textarea.field,
+select[multiple].field {
+  height: auto;
+  padding-top: 6px;
+  padding-bottom: 6px;
 }
 
 @utility card {
-  @apply rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900;
+  @apply rounded-md border border-border bg-surface;
 }
 
 @utility muted {
-  @apply text-slate-500 dark:text-slate-400;
+  @apply text-muted-foreground;
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
 }

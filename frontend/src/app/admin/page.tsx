@@ -110,7 +110,7 @@ function UsersTab({ meId }: { meId: string }) {
                 <th />
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+            <tbody className="divide-y divide-border">
               {list.map((u) => (
                 <tr key={u.id} className={u.disabled ? "opacity-60" : undefined}>
                   <td className="py-2">
@@ -127,7 +127,7 @@ function UsersTab({ meId }: { meId: string }) {
                   <td>{u.organization_id ? orgPath(orgs.data ?? [], u.organization_id) || u.organization_name : "-"}</td>
                   <td>{u.projects}</td>
                   <td className="muted text-xs">{u.last_login_at ? formatDateTime(u.last_login_at) : "없음"}</td>
-                  <td>{u.disabled ? <Badge className="bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">사용 중지</Badge> : <Badge className="bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">사용</Badge>}</td>
+                  <td>{u.disabled ? <Badge className="bg-surface-muted text-foreground-secondary">사용 중지</Badge> : <Badge className="bg-success-subtle text-success-text">사용</Badge>}</td>
                   <td className="space-x-1 text-right whitespace-nowrap">
                     <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setEditing(u)}>
                       수정
@@ -322,7 +322,7 @@ function OrgsTab() {
       {list.length === 0 ? (
         <EmptyState icon="folder" title="등록된 조직이 없습니다" description="부서·팀을 등록하면 사용자에게 소속을 지정할 수 있습니다." />
       ) : (
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+        <ul className="divide-y divide-border">
           {list.map((o) => (
             <li key={o.id} className={`flex flex-wrap items-center gap-2 py-2 ${o.active ? "" : "opacity-60"}`}>
               <div className="min-w-0 flex-1">
@@ -441,7 +441,7 @@ function PolicyTab() {
         <p className="muted text-xs">권한표(코드에 정해진 역할별 권한) 위에 더하는 규칙입니다. 바꾸면 곧바로 모든 프로젝트에 적용되고, 바꾼 내용은 감사 로그에 남습니다.</p>
         {error && <Alert>{error}</Alert>}
         {policy.data?.items.map((it) => (
-          <label key={it.key} className="flex items-start gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+          <label key={it.key} className="flex items-start gap-3 rounded-lg border border-border p-3">
             <input type="checkbox" className="mt-1" checked={it.value} disabled={busy} onChange={(e) => set(it.key, e.target.checked)} />
             <span>
               <span className="block text-sm font-medium">{it.label}</span>
@@ -507,7 +507,7 @@ function BackupsTab() {
         {list.length === 0 ? (
           <EmptyState icon="file" title="백업이 없습니다" />
         ) : (
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          <ul className="divide-y divide-border">
             {list.map((b) => (
               <li key={b.name} className="flex flex-wrap items-center gap-2 py-2">
                 <div className="min-w-0 flex-1">

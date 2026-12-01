@@ -28,7 +28,7 @@ function Tables({ tables }: { tables: ReportTable[] }) {
               <thead>
                 <tr>
                   {t.columns.map((c) => (
-                    <th key={c} className="border border-slate-200 bg-slate-50 px-2 py-1.5 text-left font-medium dark:border-slate-800 dark:bg-slate-900">
+                    <th key={c} className="border border-border bg-surface-muted px-2 py-1.5 text-left font-medium">
                       {c}
                     </th>
                   ))}
@@ -38,7 +38,7 @@ function Tables({ tables }: { tables: ReportTable[] }) {
                 {t.rows.map((row, i) => (
                   <tr key={i}>
                     {row.map((c, j) => (
-                      <td key={j} className="border border-slate-200 px-2 py-1.5 align-top break-words dark:border-slate-800">
+                      <td key={j} className="border border-border px-2 py-1.5 align-top break-words">
                         {c}
                       </td>
                     ))}
@@ -110,7 +110,7 @@ function ReportView() {
     <>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <Link href="/reports" className="muted text-xs hover:text-indigo-600">
+          <Link href="/reports" className="muted text-xs hover:text-primary">
             ← 보고서 목록
           </Link>
           <h1 className="mt-1 text-xl font-semibold break-words">{data.title}</h1>
@@ -133,10 +133,10 @@ function ReportView() {
         </div>
         {v && !editing && (
           <div className="flex flex-wrap gap-2">
-            <a href={exportUrl(id, "docx", isOld ? v.version : undefined)} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+            <a href={exportUrl(id, "docx", isOld ? v.version : undefined)} className="inline-flex items-center gap-1 rounded-lg border border-border-strong px-3 py-2 text-sm hover:bg-surface-muted">
               DOCX
             </a>
-            <a href={exportUrl(id, "pdf", isOld ? v.version : undefined)} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-2 text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+            <a href={exportUrl(id, "pdf", isOld ? v.version : undefined)} className="inline-flex items-center gap-1 rounded-lg border border-border-strong px-3 py-2 text-sm hover:bg-surface-muted">
               PDF
             </a>
             {isOld ? (
@@ -179,7 +179,7 @@ function ReportView() {
 
       {actionError && <Alert title="처리하지 못했습니다.">{actionError}</Alert>}
       {data.generation === "PENDING" && (
-        <div className="mb-4 flex items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-4 py-3 text-sm text-indigo-900 dark:border-indigo-500/30 dark:bg-indigo-500/10 dark:text-indigo-200">
+        <div className="mb-4 flex items-center gap-2 rounded-lg border border-primary/40 bg-primary-subtle px-4 py-3 text-sm text-primary">
           <Spinner className="h-4 w-4" /> 기록을 모아 초안을 작성하는 중입니다. 이 Mac의 로컬 AI로 보통 10~40초 걸리며, 회의 분석이 진행 중이면 그 뒤에 시작합니다.
         </div>
       )}
@@ -194,7 +194,7 @@ function ReportView() {
                   <Alert tone="warning">AI가 기록으로 만든 초안입니다. [S#] 근거와 대조해 확인하고 필요하면 수정한 뒤 확정하세요.</Alert>
                 )}
                 {!!v.notes?.length && (
-                  <details className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+                  <details className="rounded-lg bg-warning-subtle px-3 py-2 text-xs text-warning-text">
                     <summary className="cursor-pointer">확인할 점 {v.notes.length}건</summary>
                     <ul className="mt-1 list-disc space-y-0.5 pl-4">
                       {v.notes.map((n, i) => (
@@ -258,11 +258,11 @@ function ReportView() {
                   onClick={() => setViewing(x.version === data.current_version ? null : x.version)}
                   className={cx(
                     "w-full rounded-lg px-2.5 py-1.5 text-left text-xs",
-                    (viewing ?? data.current_version) === x.version ? "bg-indigo-50 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-200" : "hover:bg-slate-100 dark:hover:bg-slate-800",
+                    (viewing ?? data.current_version) === x.version ? "bg-primary-subtle text-primary" : "hover:bg-surface-muted",
                   )}
                 >
                   <span className="font-medium">v{x.version}</span> · {ORIGIN_LABEL[x.origin]}
-                  {x.version === data.current_version && <Badge className="ml-1 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">현재</Badge>}
+                  {x.version === data.current_version && <Badge className="ml-1 bg-surface-muted text-foreground-secondary">현재</Badge>}
                   <span className="muted block">
                     {x.created_by === "ai" ? "AI" : x.created_by} · {formatDateTime(x.created_at)}
                   </span>

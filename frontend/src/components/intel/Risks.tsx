@@ -17,7 +17,7 @@ const STATUS_TABS: { id: RiskStatus; label: string }[] = [
 function chip(active: boolean) {
   return cx(
     "rounded-full border px-2.5 py-1 text-xs",
-    active ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" : "border-slate-300 dark:border-slate-700",
+    active ? "border-primary bg-primary-subtle text-primary" : "border-border-strong",
   );
 }
 
@@ -25,7 +25,7 @@ function meetingHref(id: string, ts: string | null) {
   return `/meetings/${encodeURIComponent(id)}${ts && /^\d{2}:\d{2}:\d{2}$/.test(ts) ? `?ts=${ts}` : ""}`;
 }
 
-const BASIS = "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400";
+const BASIS = "bg-surface-muted text-foreground-secondary";
 
 function SignalRow({ s, onStatus }: { s: RiskSignal; onStatus: (s: RiskSignal, status: "OPEN" | "DISMISSED") => Promise<void> }) {
   const [open, setOpen] = useState(false);
@@ -42,7 +42,7 @@ function SignalRow({ s, onStatus }: { s: RiskSignal; onStatus: (s: RiskSignal, s
     <li className="py-3">
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <Badge className={LEVEL_TONE[s.level]}>{s.level_label}</Badge>
-        <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+        <Badge className="bg-surface-muted text-foreground-secondary">
           {s.type_label}
           {s.target_type && ` · ${TARGET_LABEL[s.target_type]}`}
         </Badge>
@@ -53,36 +53,36 @@ function SignalRow({ s, onStatus }: { s: RiskSignal; onStatus: (s: RiskSignal, s
       <p className="mt-0.5 text-sm break-words">{s.summary}</p>
       <p className="muted mt-0.5 text-xs">{valueLine(s)}</p>
       {s.undetermined_reason && (
-        <p className="mt-1 text-xs break-words text-amber-700 dark:text-amber-400">판단 보류: {s.undetermined_reason}</p>
+        <p className="mt-1 text-xs break-words text-warning-text">판단 보류: {s.undetermined_reason}</p>
       )}
       <div className="mt-1.5 flex flex-wrap items-center gap-3 text-xs">
         {s.evidence.length > 0 && (
-          <button type="button" className="muted hover:text-indigo-600" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+          <button type="button" className="muted hover:text-primary" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
             {open ? "근거 접기" : `근거 ${s.evidence.length}건 보기`}
           </button>
         )}
         {s.link && (
-          <Link href={s.link} className="text-indigo-600 hover:underline dark:text-indigo-400">
+          <Link href={s.link} className="text-primary hover:underline">
             관련 화면 보기
           </Link>
         )}
         {s.status === "OPEN" && (
-          <button type="button" disabled={busy} className="muted hover:text-indigo-600 disabled:opacity-50" onClick={() => void act("DISMISSED")}>
+          <button type="button" disabled={busy} className="muted hover:text-primary disabled:opacity-50" onClick={() => void act("DISMISSED")}>
             해제
           </button>
         )}
         {s.status === "DISMISSED" && (
-          <button type="button" disabled={busy} className="muted hover:text-indigo-600 disabled:opacity-50" onClick={() => void act("OPEN")}>
+          <button type="button" disabled={busy} className="muted hover:text-primary disabled:opacity-50" onClick={() => void act("OPEN")}>
             다시 표시
           </button>
         )}
       </div>
       {open && (
-        <ul className="mt-2 space-y-1.5 border-l-2 border-slate-200 pl-3 dark:border-slate-700">
+        <ul className="mt-2 space-y-1.5 border-l-2 border-border pl-3">
           {s.evidence.map((e, i) => (
             <li key={i} className="text-xs">
               {e.meeting_id ? (
-                <Link href={meetingHref(e.meeting_id, e.timestamp)} className="muted hover:text-indigo-600">
+                <Link href={meetingHref(e.meeting_id, e.timestamp)} className="muted hover:text-primary">
                   {e.date} {e.meeting_title}
                   {e.timestamp && ` · ${e.timestamp}`}
                 </Link>
@@ -120,11 +120,11 @@ function SummaryBox({ data, projectId, onQueued }: { data: RiskList; projectId: 
   };
   const levelled = data.signals.some((s) => s.status === "OPEN" && s.level !== "UNDETERMINED");
   return (
-    <div className="rounded-lg border border-violet-200 bg-violet-50/50 p-3 dark:border-violet-500/30 dark:bg-violet-500/5">
+    <div className="rounded-lg border border-ai/30 bg-ai-subtle/50 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <h3 className="text-sm font-semibold">AI 요약</h3>
-          <Badge className="bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300">AI 추정</Badge>
+          <Badge className="bg-ai-subtle text-ai-text">AI 추정</Badge>
         </div>
         {(levelled || data.summary) && (
           <Button variant="secondary" icon="cpu" loading={busy || !!running} disabled={!levelled || !!running} onClick={ask}>
@@ -183,7 +183,7 @@ export function ProjectRisks({ projectId }: { projectId: string }) {
             회의 기록에서 규칙으로 찾은 위험 신호입니다. 앞으로 일어날 일을 예측하지 않으며, 업무·이슈·결정은 바꾸지 않습니다. 근거가 부족하면 위험도를 정하지 않고 &lsquo;판단 보류&rsquo;로 둡니다.
           </p>
         </div>
-        <Link href="/settings#risk" className="text-xs text-indigo-600 hover:underline dark:text-indigo-400">
+        <Link href="/settings#risk" className="text-xs text-primary hover:underline">
           기준값 설정
         </Link>
       </div>
@@ -191,7 +191,7 @@ export function ProjectRisks({ projectId }: { projectId: string }) {
       {!data && !error && <Loading />}
       {data && (
         <>
-          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-3">
             <span className="text-xs font-medium">프로젝트 위험도</span>
             <Badge className={cx("text-sm", LEVEL_TONE[data.overall.level])}>{data.overall.label}</Badge>
             <Badge className={BASIS}>기록 기준</Badge>
@@ -227,7 +227,7 @@ export function ProjectRisks({ projectId }: { projectId: string }) {
               {status === "OPEN" ? (type ? "이 유형의 신호가 없습니다." : "기준값을 넘는 위험 신호가 없습니다.") : status === "DISMISSED" ? "해제한 신호가 없습니다." : "해소된 신호가 없습니다."}
             </p>
           ) : (
-            <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            <ul className="divide-y divide-border">
               {data.signals.map((s) => (
                 <SignalRow key={s.id} s={s} onStatus={onStatus} />
               ))}
@@ -287,7 +287,7 @@ export function RiskThresholdsCard() {
               <th className="px-1 font-medium">높음</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+          <tbody className="divide-y divide-border">
             {RISK_TYPES.map((t) => (
               <tr key={t}>
                 <td className="py-1.5 pr-2">

@@ -5,11 +5,11 @@ export const WBS_STATUS_LABEL: Record<WbsStatus, string> = { NOT_STARTED: "시�
 export const DEP_TYPES: DepType[] = ["FS", "SS", "FF", "SF"];
 export const DEP_LABEL: Record<DepType, string> = { FS: "끝나면 시작 (FS)", SS: "같이 시작 (SS)", FF: "같이 끝남 (FF)", SF: "시작하면 끝남 (SF)" };
 export const DELAY_TONE: Record<DelayKind, string> = {
-  OVERDUE: "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300",
-  BEHIND: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  LATE_START: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  CHAIN: "bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300",
-  CHILD: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+  OVERDUE: "bg-danger-subtle text-danger-text",
+  BEHIND: "bg-warning-subtle text-warning-text",
+  LATE_START: "bg-warning-subtle text-warning-text",
+  CHAIN: "bg-warning-subtle text-warning-text",
+  CHILD: "bg-surface-muted text-foreground-secondary",
 };
 export const DELAY_SHORT: Record<DelayKind, string> = { OVERDUE: "지연", BEHIND: "진척 부족", LATE_START: "시작 지연", CHAIN: "선행 영향", CHILD: "하위 지연" };
 

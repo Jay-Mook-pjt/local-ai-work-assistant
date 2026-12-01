@@ -79,7 +79,7 @@ function SemanticLine({
       {data.enabled && missing && !data.pending && (
         <button
           type="button"
-          className="text-indigo-600 hover:underline dark:text-indigo-400"
+          className="text-primary hover:underline"
           onClick={() => void semanticIndex(projectId).then(setData)}
         >
           지금 준비하기
@@ -88,7 +88,7 @@ function SemanticLine({
       <button
         type="button"
         disabled={busy}
-        className="text-indigo-600 hover:underline dark:text-indigo-400"
+        className="text-primary hover:underline"
         onClick={() => void toggle()}
       >
         {data.enabled ? "끄기" : "켜기"}
@@ -110,7 +110,7 @@ export function Highlighted({
         p.hit ? (
           <mark
             key={i}
-            className="rounded bg-amber-100 px-0.5 text-inherit dark:bg-amber-500/25"
+            className="rounded bg-warning-subtle px-0.5 text-inherit"
           >
             {p.text}
           </mark>
@@ -125,7 +125,7 @@ export function Highlighted({
 /** Project-scoped search over documents and meetings, each result with its source location. */
 function SemanticBadge({ sim }: { sim?: number | null }) {
   return (
-    <Badge className="bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300">
+    <Badge className="bg-ai-subtle text-ai-text">
       의미 유사{sim != null ? ` ${Math.round(sim * 100)}%` : ""}
     </Badge>
   );
@@ -249,8 +249,8 @@ export function SearchPanel({
                 }
                 className={
                   types.includes(t)
-                    ? "rounded-full border border-indigo-500 bg-indigo-50 px-2 py-0.5 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
-                    : "rounded-full border border-slate-300 px-2 py-0.5 dark:border-slate-700"
+                    ? "rounded-full border border-primary bg-primary-subtle px-2 py-0.5 text-primary"
+                    : "rounded-full border border-border-strong px-2 py-0.5"
                 }
               >
                 {FILE_TYPE_LABEL[t]}
@@ -259,7 +259,7 @@ export function SearchPanel({
             {types.length > 0 && (
               <button
                 type="button"
-                className="muted hover:text-indigo-600"
+                className="muted hover:text-primary"
                 onClick={() => setTypes([])}
               >
                 전체
@@ -301,7 +301,7 @@ export function SearchPanel({
                   {result.documents.map((h) => (
                     <li
                       key={h.chunk_id}
-                      className="rounded-lg border border-slate-200 px-3.5 py-2.5 dark:border-slate-800"
+                      className="rounded-lg border border-border px-3.5 py-2.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <button
@@ -309,7 +309,7 @@ export function SearchPanel({
                           onClick={() =>
                             onOpenDocument(h.document_id, h.chunk_id)
                           }
-                          className="text-left text-sm font-medium hover:text-indigo-600 dark:hover:text-indigo-400"
+                          className="text-left text-sm font-medium hover:text-primary"
                         >
                           <Icon
                             name="file"
@@ -357,16 +357,16 @@ export function SearchPanel({
                   {result.meetings.map((h) => (
                     <li
                       key={`${h.meeting_id}:${h.source_record_id}`}
-                      className="rounded-lg border border-slate-200 px-3.5 py-2.5 dark:border-slate-800"
+                      className="rounded-lg border border-border px-3.5 py-2.5"
                     >
                       <div className="flex flex-wrap items-center gap-2 text-sm">
                         <Link
                           href={meetingHitHref(h)}
-                          className="font-medium hover:text-indigo-600 dark:hover:text-indigo-400"
+                          className="font-medium hover:text-primary"
                         >
                           {formatDate(h.meeting_date)} · {h.meeting_title}
                         </Link>
-                        <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                        <Badge className="bg-surface-muted text-foreground-secondary">
                           {h.source_label}
                         </Badge>
                         {/^\d{2}:\d{2}:\d{2}$/.test(h.timestamp) && (
@@ -438,7 +438,7 @@ export function DocumentTable({
   return (
     <>
       {error && <Alert title="처리하지 못했습니다.">{error}</Alert>}
-      <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+      <ul className="divide-y divide-border">
         {docs.map((d) => (
           <li
             key={d.id}
@@ -448,7 +448,7 @@ export function DocumentTable({
               <button
                 type="button"
                 onClick={() => onOpen(d.id)}
-                className="text-left text-sm font-medium break-words hover:text-indigo-600 dark:hover:text-indigo-400"
+                className="text-left text-sm font-medium break-words hover:text-primary"
               >
                 {d.title}
               </button>
@@ -465,7 +465,7 @@ export function DocumentTable({
                 {d.meeting_title && ` · 관련 회의: ${d.meeting_title}`}
               </p>
               {d.status_message && d.text_status !== "PENDING" && (
-                <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-300">
+                <p className="mt-0.5 text-xs text-warning-text">
                   {d.status_message}
                 </p>
               )}
@@ -474,7 +474,7 @@ export function DocumentTable({
               <TextStatusBadge status={d.text_status} />
               <a
                 href={downloadUrl(d.id)}
-                className="rounded p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded p-1.5 text-muted-foreground hover:bg-surface-muted"
                 title="원본 내려받기"
                 aria-label={`${d.title} 내려받기`}
               >
@@ -483,7 +483,7 @@ export function DocumentTable({
               {d.text_status !== "PENDING" && (
                 <button
                   type="button"
-                  className="rounded p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-50 dark:hover:bg-slate-800"
+                  className="rounded p-1.5 text-muted-foreground hover:bg-surface-muted disabled:opacity-50"
                   title="다시 색인"
                   aria-label={`${d.title} 다시 색인`}
                   disabled={busy === d.id}
@@ -498,7 +498,7 @@ export function DocumentTable({
               )}
               <button
                 type="button"
-                className="rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10"
+                className="rounded p-1.5 text-muted-foreground hover:bg-danger-subtle hover:text-danger-text"
                 title="삭제"
                 aria-label={`${d.title} 삭제`}
                 onClick={() => setConfirm(d)}

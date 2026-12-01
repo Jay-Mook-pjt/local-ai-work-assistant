@@ -26,9 +26,9 @@ export function ChipInput({ id, value, onChange, placeholder }: { id?: string; v
   return (
     <div className="field flex flex-wrap items-center gap-1.5 py-1.5">
       {value.map((v) => (
-        <span key={v} className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-sm text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">
+        <span key={v} className="inline-flex items-center gap-1 rounded-md bg-primary-subtle px-2 py-0.5 text-sm text-primary">
           {v}
-          <button type="button" onClick={() => onChange(value.filter((x) => x !== v))} aria-label={`${v} 삭제`} className="hover:text-indigo-900 dark:hover:text-white">
+          <button type="button" onClick={() => onChange(value.filter((x) => x !== v))} aria-label={`${v} 삭제`} className="hover:text-primary">
             <Icon name="x" className="h-3 w-3" />
           </button>
         </span>
@@ -40,7 +40,7 @@ export function ChipInput({ id, value, onChange, placeholder }: { id?: string; v
         onKeyDown={onKey}
         onBlur={commit}
         placeholder={value.length ? "" : placeholder}
-        className="min-w-[8rem] flex-1 bg-transparent py-0.5 text-sm outline-none placeholder:text-slate-400"
+        className="min-w-[8rem] flex-1 bg-transparent py-0.5 text-sm outline-none placeholder:text-muted-foreground"
       />
     </div>
   );
@@ -75,19 +75,19 @@ export function RowListInput({
           {numbered && <span className="muted w-5 text-right text-sm tabular-nums">{i + 1}.</span>}
           <input className="field" value={v} onChange={(e) => set(i, e.target.value)} placeholder={placeholder} aria-label={`${i + 1}번 항목`} />
           <div className="flex shrink-0">
-            <button type="button" onClick={() => move(i, -1)} disabled={i === 0} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800" aria-label="위로">
+            <button type="button" onClick={() => move(i, -1)} disabled={i === 0} className="rounded p-1.5 text-muted-foreground hover:bg-surface-muted disabled:opacity-30" aria-label="위로">
               ↑
             </button>
-            <button type="button" onClick={() => move(i, 1)} disabled={i === value.length - 1} className="rounded p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800" aria-label="아래로">
+            <button type="button" onClick={() => move(i, 1)} disabled={i === value.length - 1} className="rounded p-1.5 text-muted-foreground hover:bg-surface-muted disabled:opacity-30" aria-label="아래로">
               ↓
             </button>
-            <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} className="rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10" aria-label="삭제">
+            <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} className="rounded p-1.5 text-muted-foreground hover:bg-danger-subtle hover:text-danger-text" aria-label="삭제">
               <Icon name="trash" className="h-4 w-4" />
             </button>
           </div>
         </div>
       ))}
-      <button type="button" onClick={() => onChange([...value, ""])} className="inline-flex items-center gap-1 text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+      <button type="button" onClick={() => onChange([...value, ""])} className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
         <Icon name="plus" className="h-4 w-4" /> {addLabel}
       </button>
     </div>

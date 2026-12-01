@@ -3,18 +3,18 @@ import type { Certainty, ThreadState } from "@/types/decisionThread";
 export const STATE_ORDER: ThreadState[] = ["CONFLICT", "UNSETTLED", "PROPOSED", "DEFERRED", "CONFIRMED"];
 export const STATE_LABEL: Record<ThreadState, string> = { CONFLICT: "충돌", UNSETTLED: "확인 필요", PROPOSED: "제안만 있음", DEFERRED: "보류", CONFIRMED: "확정" };
 export const STATE_TONE: Record<ThreadState, string> = {
-  CONFLICT: "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300",
-  UNSETTLED: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  PROPOSED: "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300",
-  DEFERRED: "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300",
-  CONFIRMED: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
+  CONFLICT: "bg-danger-subtle text-danger-text",
+  UNSETTLED: "bg-warning-subtle text-warning-text",
+  PROPOSED: "bg-info-subtle text-info-text",
+  DEFERRED: "bg-surface-muted text-foreground-secondary",
+  CONFIRMED: "bg-success-subtle text-success-text",
 };
 export const CERTAINTY_LABEL: Record<Certainty, string> = { CONFIRMED: "확정", PROPOSED: "제안·검토", DEFERRED: "보류", UNKNOWN: "판단 보류" };
 export const CERTAINTY_TONE: Record<Certainty, string> = {
-  CONFIRMED: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
-  PROPOSED: "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300",
-  DEFERRED: "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300",
-  UNKNOWN: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400",
+  CONFIRMED: "bg-success-subtle text-success-text",
+  PROPOSED: "bg-info-subtle text-info-text",
+  DEFERRED: "bg-surface-muted text-foreground-secondary",
+  UNKNOWN: "bg-surface-muted text-foreground-secondary",
 };
 export const BY_LABEL: Record<string, string> = { RULE: "표현 규칙", APPROVED: "사용자 승인", USER: "사용자 지정", AI: "AI 추정" };
 

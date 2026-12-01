@@ -26,7 +26,7 @@ export default function QualityPage() {
   const code = (pid: string) => {
     const p = rows.data?.find((x) => x.id === pid);
     return (
-      <Link href={`/projects/${pid}?tab=quality`} className="hover:text-indigo-600">
+      <Link href={`/projects/${pid}?tab=quality`} className="hover:text-primary">
         {p ? p.project_code : "…"}
       </Link>
     );
@@ -46,7 +46,7 @@ export default function QualityPage() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[40rem] text-sm">
                 <thead>
-                  <tr className="muted border-b border-slate-200 text-left text-xs whitespace-nowrap dark:border-slate-700">
+                  <tr className="muted border-b border-border text-left text-xs whitespace-nowrap">
                     <th className="py-1.5 pr-2 font-medium">프로젝트</th>
                     <th className="py-1.5 pr-2 text-right font-medium">대상 요구사항</th>
                     <th className="py-1.5 pr-2 text-right font-medium">테스트 커버리지</th>
@@ -57,9 +57,9 @@ export default function QualityPage() {
                 </thead>
                 <tbody>
                   {rows.data.map((r) => (
-                    <tr key={r.id} className="border-b border-slate-100 dark:border-slate-800">
+                    <tr key={r.id} className="border-b border-border">
                       <td className="py-1.5 pr-2">
-                        <Link href={`/projects/${r.id}?tab=quality`} className="hover:text-indigo-600">
+                        <Link href={`/projects/${r.id}?tab=quality`} className="hover:text-primary">
                           <span className="muted text-xs">{r.project_code}</span> {r.name}
                         </Link>
                       </td>
@@ -67,7 +67,7 @@ export default function QualityPage() {
                       <td className="py-1.5 pr-2 text-right tabular-nums">{rate(r.coverage)}</td>
                       <td className="py-1.5 pr-2 text-right tabular-nums">{rate(r.pass_rate)}</td>
                       <td className="py-1.5 pr-2 text-right tabular-nums">{r.cases}</td>
-                      <td className={cx("py-1.5 text-right tabular-nums", r.critical_open > 0 && "font-medium text-red-700 dark:text-red-400")}>
+                      <td className={cx("py-1.5 text-right tabular-nums", r.critical_open > 0 && "font-medium text-danger-text")}>
                         {r.open_defects}
                         {r.critical_open > 0 && ` (치명 ${r.critical_open})`}
                       </td>

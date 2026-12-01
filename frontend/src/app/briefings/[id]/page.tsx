@@ -21,7 +21,7 @@ function Refs({ refs, onRef }: { refs: string[]; onRef: (r: string) => void }) {
           key={r}
           type="button"
           onClick={() => onRef(r)}
-          className="mx-0.5 rounded bg-indigo-50 px-1 font-mono text-[11px] text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300"
+          className="mx-0.5 rounded bg-primary-subtle px-1 font-mono text-caption text-primary hover:bg-primary-subtle"
           title="근거 기록 보기"
         >
           {r}
@@ -37,7 +37,7 @@ function Items({ items, onRef, empty }: { items: BriefingItem[]; onRef: (r: stri
     <ul className="space-y-1.5 text-sm">
       {items.map((it, i) => (
         <li key={i} className="break-words">
-          {it.tag && <Badge className="mr-1 bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">{it.tag}</Badge>}
+          {it.tag && <Badge className="mr-1 bg-surface-muted text-foreground-secondary">{it.tag}</Badge>}
           {it.text}
           <Refs refs={it.refs} onRef={onRef} />
         </li>
@@ -58,18 +58,18 @@ function Sources({ sources, cited, focus }: { sources: BriefingSource[]; cited: 
             id={`src-${s.ref}`}
             className={cx(
               "rounded-lg border px-3 py-2 text-xs",
-              focus === s.ref ? "border-indigo-400 bg-indigo-50/60 dark:border-indigo-500/60 dark:bg-indigo-500/10" : "border-slate-200 dark:border-slate-800",
+              focus === s.ref ? "border-primary bg-primary-subtle/60" : "border-border",
             )}
           >
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-mono text-indigo-700 dark:text-indigo-300">{s.ref}</span>
-              <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">{KIND_LABEL[s.kind] ?? s.kind}</Badge>
+              <span className="font-mono text-primary">{s.ref}</span>
+              <Badge className="bg-surface-muted text-foreground-secondary">{KIND_LABEL[s.kind] ?? s.kind}</Badge>
               {s.date && <span className="muted tabular-nums">{s.date}</span>}
               {!cited.includes(s.ref) && <span className="muted">(인용 안 됨)</span>}
             </div>
             <p className="mt-1 font-medium">
               {href ? (
-                <Link href={href} className="hover:text-indigo-600 dark:hover:text-indigo-400">
+                <Link href={href} className="hover:text-primary">
                   {s.title}
                 </Link>
               ) : (
@@ -135,7 +135,7 @@ function BriefingView() {
     <>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <Link href={`/projects/${data.project_id}?tab=briefings`} className="muted text-xs hover:text-indigo-600">
+          <Link href={`/projects/${data.project_id}?tab=briefings`} className="muted text-xs hover:text-primary">
             ← {data.project_name ?? "프로젝트"} 브리핑 목록
           </Link>
           <h1 className="mt-1 text-xl font-semibold break-words">회의 사전 브리핑 · {data.scheduled_date ?? "날짜 미정"}</h1>
@@ -144,7 +144,7 @@ function BriefingView() {
             {data.meeting_id && (
               <>
                 {" · 회의 "}
-                <Link href={`/meetings/${data.meeting_id}`} className="hover:text-indigo-600">
+                <Link href={`/meetings/${data.meeting_id}`} className="hover:text-primary">
                   {data.meeting_title}
                 </Link>
               </>
@@ -188,7 +188,7 @@ function BriefingView() {
           <Card
             title={
               <span className="inline-flex items-center gap-2">
-                AI 제안 <Badge className="bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300">로컬 AI · 근거 확인됨</Badge>
+                AI 제안 <Badge className="bg-ai-subtle text-ai-text">로컬 AI · 근거 확인됨</Badge>
               </span>
             }
           >

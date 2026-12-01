@@ -1,100 +1,94 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useState, type ReactNode } from "react";
-import { Icon } from "@/components/common/Icon";
-import { cx } from "@/components/common/ui";
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
+import { CommandPalette } from "@/components/layout/CommandPalette";
+import { ProjectProvider, ProjectRouteSync } from "@/components/layout/ProjectContext";
 import { Sidebar } from "@/components/layout/Sidebar";
-import { ThemeToggle } from "@/components/layout/ThemeToggle";
-import { api } from "@/services/api";
+import { Topbar } from "@/components/layout/Topbar";
+import { onLoginPage, useStoredValue, writeStored } from "@/components/layout/storage";
+import { cn, useModal } from "@/components/ui";
+import { getAccess } from "@/services/si";
 
-function SystemDot() {
-  const [state, setState] = useState<"checking" | "ok" | "degraded" | "down">("checking");
-  useEffect(() => {
-    let alive = true;
-    const check = () =>
-      api
-        .health()
-        .then((h) => alive && setState(h.status === "ok" ? "ok" : "degraded"))
-        .catch(() => alive && setState("down"));
-    void check();
-    const t = setInterval(check, 30_000);
-    return () => {
-      alive = false;
-      clearInterval(t);
-    };
-  }, []);
-  const meta = {
-    checking: ["bg-slate-400", "확인 중"],
-    ok: ["bg-emerald-500", "AI 엔진 정상"],
-    degraded: ["bg-amber-500", "일부 구성요소 오류"],
-    down: ["bg-red-500", "Backend 연결 안 됨"],
-  }[state];
-  return (
-    <Link href="/settings" className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800" title="설정에서 상세 상태 보기">
-      <span className={cx("h-2 w-2 rounded-full", meta[0])} />
-      <span className="hidden sm:inline">{meta[1]}</span>
-    </Link>
-  );
-}
-
-function UserMenu() {
-  const [name, setName] = useState<string | null>(null);
-  useEffect(() => {
-    api.authStatus().then((s) => setName(s.username), () => setName(null));
-  }, []);
-  if (!name) return null;
-  const logout = async () => {
-    await api.logout().catch(() => undefined);
-    // Full navigation: drop every screen state of the ended session.
-    window.location.replace("/login");
-  };
-  return (
-    <div className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
-      <span className="hidden sm:inline" title="로그인한 사용자">
-        {name}
-      </span>
-      <button type="button" onClick={() => void logout()} className="rounded-lg px-2 py-1.5 hover:bg-slate-100 dark:hover:bg-slate-800">
-        로그아웃
-      </button>
-    </div>
-  );
-}
+// DESIGN.md §9.1 application shell: collapsible sidebar (240 / 56, remembered), opaque 48px topbar, command palette.
+// Below 1024px the sidebar is an overlay opened from the topbar's menu button.
+const COLLAPSE_KEY = "lawa.sidebar";
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
+  const collapsed = useStoredValue(COLLAPSE_KEY) === "1";
+  // the mobile drawer closes when a menu item is chosen (Sidebar onNavigate)
+  const [drawer, setDrawer] = useState(false);
+  const drawerRef = useModal(drawer);
+  const [palette, setPalette] = useState(false);
+  const [admin, setAdmin] = useState(false);
+
+  useEffect(() => {
+    if (onLoginPage()) return;
+    getAccess().then((a) => setAdmin(a.system_role === "ADMIN"), () => undefined);
+  }, []);
+
+  const toggleCollapse = useCallback(() => writeStored(COLLAPSE_KEY, collapsed ? "0" : "1"), [collapsed]);
+
+  // <html data-sidebar> drives the widths below; THEME_INIT_SCRIPT sets it before first paint (no expand → collapse
+  // jump on reload), this keeps it in step afterwards.
+  useEffect(() => {
+    if (collapsed) document.documentElement.dataset.sidebar = "collapsed";
+    else delete document.documentElement.dataset.sidebar;
+  }, [collapsed]);
+
+  useEffect(() => {
+    if (onLoginPage()) return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((p) => !p);
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "\\") {
+        e.preventDefault();
+        toggleCollapse();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [toggleCollapse]);
+
   return (
-    <div className="flex min-h-screen">
-      {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 hidden w-60 border-r border-slate-200 bg-white lg:block dark:border-slate-800 dark:bg-slate-900">
-        <Sidebar />
-      </aside>
+    <ProjectProvider>
+      <Suspense fallback={null}>
+        <ProjectRouteSync />
+      </Suspense>
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-sm focus:bg-surface focus:px-3 focus:py-2 focus:shadow-elevation-1">
+        본문으로 건너뛰기
+      </a>
+      <div className="flex min-h-screen">
+        <aside
+          className={cn(
+            "fixed inset-y-0 left-0 z-20 hidden w-60 overflow-hidden border-r border-border bg-surface transition-[width] duration-150 ease-out in-data-[sidebar=collapsed]:w-14 lg:block",
+          )}
+        >
+          <Sidebar collapsed={collapsed} onToggleCollapse={toggleCollapse} />
+        </aside>
 
-      {/* Mobile drawer */}
-      {open && (
-        <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-64 bg-white shadow-xl dark:bg-slate-900">
-            <button className="absolute top-4 right-3 rounded-lg p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800" onClick={() => setOpen(false)} aria-label="메뉴 닫기">
-              <Icon name="close" className="h-5 w-5" />
-            </button>
-            <Sidebar onNavigate={() => setOpen(false)} />
-          </aside>
+        {/* below 1024px: the menu as a native modal dialog (focus trap, Esc, backdrop click closes) */}
+        <dialog
+          ref={drawerRef}
+          aria-label="메뉴"
+          onCancel={(e) => {
+            e.preventDefault();
+            setDrawer(false);
+          }}
+          onClick={(e) => e.target === e.currentTarget && setDrawer(false)}
+          className="m-0 h-dvh max-h-dvh w-72 max-w-[85vw] border-r border-border bg-surface p-0 text-foreground shadow-elevation-2 backdrop:bg-overlay lg:hidden"
+        >
+          {drawer && <Sidebar onNavigate={() => setDrawer(false)} />}
+        </dialog>
+
+        <div className="flex min-w-0 flex-1 flex-col transition-[padding] duration-150 ease-out lg:pl-60 in-data-[sidebar=collapsed]:lg:pl-14">
+          <Topbar onOpenMenu={() => setDrawer(true)} onOpenSearch={() => setPalette(true)} />
+          <main id="main" className="w-full min-w-0 flex-1 px-4 py-6 sm:px-6">
+            <div className="mx-auto w-full max-w-[1600px]">{children}</div>
+          </main>
         </div>
-      )}
-
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-60">
-        <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-slate-200 bg-white/80 px-4 backdrop-blur sm:px-6 dark:border-slate-800 dark:bg-slate-900/80">
-          <button className="rounded-lg p-2 hover:bg-slate-100 lg:hidden dark:hover:bg-slate-800" onClick={() => setOpen(true)} aria-label="메뉴 열기">
-            <Icon name="menu" className="h-5 w-5" />
-          </button>
-          <div className="flex-1" />
-          <SystemDot />
-          <ThemeToggle />
-          <UserMenu />
-        </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">{children}</main>
       </div>
-    </div>
+      <CommandPalette open={palette} onClose={() => setPalette(false)} isAdmin={admin} />
+    </ProjectProvider>
   );
 }

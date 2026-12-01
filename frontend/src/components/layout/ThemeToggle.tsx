@@ -8,7 +8,8 @@ const KEY = "lawa.theme";
 const listeners = new Set<() => void>();
 
 /** Inline script run before hydration so the page never flashes the wrong theme. */
-export const THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem('${KEY}')||'system';var d=p==='dark'||(p==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);}catch(e){}})();`;
+// Also marks a collapsed sidebar (lawa.sidebar, AppShell) on <html> so the shell's width is right on first paint.
+export const THEME_INIT_SCRIPT = `(function(){try{var p=localStorage.getItem('${KEY}')||'system';var d=p==='dark'||(p==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.classList.toggle('dark',d);if(localStorage.getItem('lawa.sidebar')==='1')document.documentElement.dataset.sidebar='collapsed';}catch(e){}})();`;
 
 function readPref(): ThemePref {
   try {
@@ -58,7 +59,7 @@ export function ThemeToggle() {
   return (
     <button
       onClick={() => applyTheme(next)}
-      className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+      className="grid size-8 place-items-center rounded-sm text-foreground-secondary hover:bg-surface-muted"
       title={`테마: ${META[pref].label} (클릭 시 ${META[next].label})`}
       aria-label={`테마 변경, 현재 ${META[pref].label}`}
     >

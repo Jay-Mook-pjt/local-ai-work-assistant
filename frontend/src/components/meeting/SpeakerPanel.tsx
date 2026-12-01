@@ -47,7 +47,7 @@ export function SpeakerPanel({ meeting, transcript, onSaved }: { meeting: Meetin
   };
 
   return (
-    <div className="space-y-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+    <div className="space-y-3 rounded-lg border border-border p-4">
       <div>
         <p className="text-sm font-semibold">화자 이름 지정</p>
         <p className="muted text-xs">목소리로 자동 구분한 결과입니다. 발언을 보고 이름을 지정하세요. 같은 사람이 두 화자로 나뉘었다면 같은 이름을 넣으면 됩니다.</p>

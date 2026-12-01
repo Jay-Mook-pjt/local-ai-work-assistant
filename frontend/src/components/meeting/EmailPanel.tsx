@@ -62,10 +62,10 @@ function DocumentsCard({ meetingId, documents, onChanged }: { meetingId: string;
                   {i === 0 && " · 최신"}
                 </p>
               </div>
-              <a href={documentDownloadUrl(d.id)} download className="rounded-lg p-2 text-indigo-600 hover:bg-indigo-50 dark:text-indigo-400 dark:hover:bg-indigo-500/10" title="다운로드" aria-label={`${d.filename} 다운로드`}>
+              <a href={documentDownloadUrl(d.id)} download className="rounded-lg p-2 text-primary hover:bg-primary-subtle" title="다운로드" aria-label={`${d.filename} 다운로드`}>
                 <Icon name="download" className="h-4 w-4" />
               </a>
-              <button onClick={() => setToDelete(d)} className="rounded-lg p-2 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10" title="삭제" aria-label={`${d.filename} 삭제`}>
+              <button onClick={() => setToDelete(d)} className="rounded-lg p-2 text-muted-foreground hover:bg-danger-subtle hover:text-danger-text" title="삭제" aria-label={`${d.filename} 삭제`}>
                 <Icon name="trash" className="h-4 w-4" />
               </button>
             </li>
@@ -110,7 +110,7 @@ function HistoryCard({ history }: { history: EmailHistoryItem[] }) {
             <li key={h.id} className="text-sm">
               <div className="flex items-center justify-between gap-2">
                 <p className="truncate font-medium">{h.subject}</p>
-                <Badge className={h.status === "SENT" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" : "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300"}>
+                <Badge className={h.status === "SENT" ? "bg-success-subtle text-success-text" : "bg-danger-subtle text-danger-text"}>
                   {h.status === "SENT" ? "발송" : "실패"}
                 </Badge>
               </div>
@@ -118,7 +118,7 @@ function HistoryCard({ history }: { history: EmailHistoryItem[] }) {
                 {formatDateTime(h.sent_at)} · {[...h.to, ...h.cc].join(", ")}
                 {h.attachment && ` · 첨부 ${h.attachment}`}
               </p>
-              {h.error && <p className="text-xs text-red-600 dark:text-red-400">{h.error}</p>}
+              {h.error && <p className="text-xs text-danger-text">{h.error}</p>}
             </li>
           ))}
         </ul>
@@ -228,10 +228,10 @@ export function EmailPanel({
                 <input id="subject" className="field" value={subj} onChange={(e) => setSubject(e.target.value)} maxLength={300} />
               </Field>
               <Field label="본문" required htmlFor="body" hint="회의록 내용으로 자동 작성되었습니다. 자유롭게 수정하세요.">
-                <textarea id="body" className="field min-h-72 font-mono text-[13px]" value={text} onChange={(e) => setBody(e.target.value)} />
+                <textarea id="body" className="field min-h-72 font-mono text-small" value={text} onChange={(e) => setBody(e.target.value)} />
               </Field>
               <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} className="h-4 w-4 accent-indigo-600" />
+                <input type="checkbox" checked={attach} onChange={(e) => setAttach(e.target.checked)} className="h-4 w-4 accent-primary" />
                 회의록 DOCX 첨부 (발송 시 현재 회의록으로 생성)
               </label>
               <div className="flex justify-between gap-2">
@@ -267,7 +267,7 @@ export function EmailPanel({
                 <dt className="muted">첨부</dt>
                 <dd>{preview.attachment_name ?? "없음"}</dd>
               </dl>
-              <pre className="max-h-96 overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-4 font-sans text-sm whitespace-pre-wrap dark:border-slate-800 dark:bg-slate-800/50">{preview.body}</pre>
+              <pre className="max-h-96 overflow-auto rounded-lg border border-border bg-surface-muted p-4 font-sans text-sm whitespace-pre-wrap">{preview.body}</pre>
               <p className="muted text-xs">위 내용 그대로 발송됩니다. 미리보기 이후 회의록이 수정되면 발송이 거부되며 다시 확인해야 합니다.</p>
               <div className="flex justify-between gap-2">
                 <Button variant="secondary" onClick={() => setPreview(null)} disabled={busy}>

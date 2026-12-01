@@ -19,7 +19,7 @@ export function RecordFilterBar({
   return (
     <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_auto_auto_auto_auto_auto]">
       <div className="relative sm:col-span-2 xl:col-span-1">
-        <Icon name="search" className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+        <Icon name="search" className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <input className="field pl-9" placeholder="내용 검색" value={f.q ?? ""} onChange={(e) => set({ q: e.target.value })} aria-label="검색어" />
       </div>
       <ProjectFilter value={f.project ?? ""} onChange={(project) => set({ project })} className="field xl:w-44" />

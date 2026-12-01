@@ -198,7 +198,7 @@ function DelivDialog({
       footer={
         <>
           {d?.can.delete && (
-            <Button variant="ghost" className="mr-auto text-red-600" disabled={busy} onClick={() => void act(() => deleteDeliverable(d.id), undefined, true)}>
+            <Button variant="ghost" className="mr-auto text-danger-text" disabled={busy} onClick={() => void act(() => deleteDeliverable(d.id), undefined, true)}>
               삭제
             </Button>
           )}
@@ -223,12 +223,12 @@ function DelivDialog({
           {d && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <DelivStatusBadge status={d.status} label={d.status_label} />
-              {d.required && <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">필수</Badge>}
+              {d.required && <Badge className="bg-surface-muted text-foreground-secondary">필수</Badge>}
               <span className="muted">
                 {d.current_version ? `v${d.current_version}` : "파일 없음"}
                 {d.submitted_at && ` · ${formatDate(d.submitted_at)} 제출${d.submitted_to ? ` (${d.submitted_to})` : ""}`}
               </span>
-              {d.overdue && <span className="text-xs font-medium text-red-700 dark:text-red-400">제출 예정일 {d.days_overdue}일 지남</span>}
+              {d.overdue && <span className="text-xs font-medium text-danger-text">제출 예정일 {d.days_overdue}일 지남</span>}
             </div>
           )}
           <div className="grid gap-3 sm:grid-cols-[1fr_12rem]">
@@ -284,7 +284,7 @@ function DelivDialog({
                 {d.versions.map((v) => (
                   <li key={v.version} className="flex flex-wrap items-center gap-2">
                     <b>v{v.version}</b>
-                    <a href={downloadUrl(v.document_id)} className="text-indigo-600 hover:underline dark:text-indigo-400">
+                    <a href={downloadUrl(v.document_id)} className="text-primary hover:underline">
                       {v.filename}
                     </a>
                     <span className="muted">
@@ -323,7 +323,7 @@ function DelivDialog({
                 </div>
               )}
               {d.pending_approval ? (
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs dark:border-amber-500/40 dark:bg-amber-500/10">
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/30 bg-warning-subtle px-3 py-2 text-xs">
                   <span>
                     승인 대기 · {d.pending_approval.requested_by} 요청 · {formatDateTime(d.pending_approval.created_at)}
                   </span>
@@ -370,7 +370,7 @@ export function DelivTable({ rows, today, onOpen, projectName }: { rows: Deliver
     <div className="overflow-x-auto">
       <table className="w-full min-w-[46rem] text-sm">
         <thead>
-          <tr className="muted border-b border-slate-200 text-left text-xs whitespace-nowrap dark:border-slate-700">
+          <tr className="muted border-b border-border text-left text-xs whitespace-nowrap">
             {projectName && <th className="py-1.5 pr-2 font-medium">프로젝트</th>}
             <th className="py-1.5 pr-2 font-medium">유형</th>
             <th className="py-1.5 pr-2 font-medium">산출물</th>
@@ -383,20 +383,20 @@ export function DelivTable({ rows, today, onOpen, projectName }: { rows: Deliver
         </thead>
         <tbody>
           {rows.map((d) => (
-            <tr key={d.id} className="border-b border-slate-100 dark:border-slate-800">
+            <tr key={d.id} className="border-b border-border">
               {projectName && <td className="py-1.5 pr-2 text-xs">{projectName(d.project_id)}</td>}
               <td className="py-1.5 pr-2 text-xs whitespace-nowrap">
                 {d.type_name}
                 {d.required && <span className="muted"> · 필수</span>}
               </td>
               <td className="py-1.5 pr-2">
-                <button type="button" className="text-left hover:text-indigo-600 dark:hover:text-indigo-400" onClick={() => onOpen(d)}>
+                <button type="button" className="text-left hover:text-primary" onClick={() => onOpen(d)}>
                   {d.title}
                 </button>
               </td>
               <td className="py-1.5 pr-2 text-xs whitespace-nowrap">{d.phase ?? <span className="muted">-</span>}</td>
               <td className="py-1.5 pr-2 text-xs whitespace-nowrap">{d.author ?? <span className="muted">-</span>}</td>
-              <td className={cx("py-1.5 pr-2 text-xs whitespace-nowrap tabular-nums", d.overdue && "font-medium text-red-700 dark:text-red-400")}>{dueText(d, today)}</td>
+              <td className={cx("py-1.5 pr-2 text-xs whitespace-nowrap tabular-nums", d.overdue && "font-medium text-danger-text")}>{dueText(d, today)}</td>
               <td className="py-1.5 pr-2 text-xs">{d.current_version ? `v${d.current_version}` : "-"}</td>
               <td className="py-1.5">
                 <DelivStatusBadge status={d.status} label={d.status_label} />
@@ -440,7 +440,7 @@ export function ProjectDeliverablesTab({ projectId }: { projectId: string }) {
             <ul className="mt-3 space-y-1.5 text-sm">
               {g.missing.map((m) => (
                 <li key={m.type_id} className="flex flex-wrap items-center gap-2">
-                  <Badge className="bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300">누락</Badge>
+                  <Badge className="bg-danger-subtle text-danger-text">누락</Badge>
                   <span className="min-w-0 flex-1">{m.reason}</span>
                   {canCreate && (
                     <Button variant="secondary" className="px-2 py-0.5 text-xs" onClick={() => setOpen({ id: null, preset: { type_id: m.type_id, phase_id: m.phase_id, title: m.type_name } })}>
@@ -451,7 +451,7 @@ export function ProjectDeliverablesTab({ projectId }: { projectId: string }) {
               ))}
               {g.overdue.map((o) => (
                 <li key={o.id} className="flex flex-wrap items-center gap-2">
-                  <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">지연</Badge>
+                  <Badge className="bg-warning-subtle text-warning-text">지연</Badge>
                   <span className="min-w-0 flex-1">
                     {o.title} ({o.type_name}) — 제출 예정일 {formatDate(o.due_date)}보다 {o.days_overdue}일 지남 · {o.status_label}
                   </span>

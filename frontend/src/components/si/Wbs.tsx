@@ -52,10 +52,10 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: string; tone?: string }) {
   return (
-    <div className="rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60">
-      <p className="muted text-[11px]">{label}</p>
+    <div className="rounded-lg bg-surface-muted px-3 py-2">
+      <p className="muted text-caption">{label}</p>
       <p className={cx("text-lg font-semibold tabular-nums", tone)}>{value}</p>
-      {sub && <p className="muted text-[11px] leading-snug">{sub}</p>}
+      {sub && <p className="muted text-caption leading-snug">{sub}</p>}
     </div>
   );
 }
@@ -66,13 +66,13 @@ function Summary({ v }: { v: WbsView }) {
   return (
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
       <Stat label="전체 진행률 (가중)" value={s.progress === null ? "-" : `${s.progress}%`} sub={`작업 ${s.done}/${s.tasks} 완료 · 마일스톤 ${s.milestones}`} />
-      <Stat label="지연 작업" value={late} tone={late ? "text-red-700 dark:text-red-400" : undefined} sub={`종료일 지남 ${s.overdue} · 진척 부족 ${s.behind} · 시작 지연 ${s.late_start}`} />
-      <Stat label="선행 작업 영향" value={s.chain} tone={s.chain ? "text-orange-700 dark:text-orange-400" : undefined} sub="선행 작업 때문에 밀릴 작업" />
+      <Stat label="지연 작업" value={late} tone={late ? "text-danger-text" : undefined} sub={`종료일 지남 ${s.overdue} · 진척 부족 ${s.behind} · 시작 지연 ${s.late_start}`} />
+      <Stat label="선행 작업 영향" value={s.chain} tone={s.chain ? "text-warning-text" : undefined} sub="선행 작업 때문에 밀릴 작업" />
       <Stat label="계획 기간" value={<span className="text-sm">{md(s.planned_start)} ~ {md(s.planned_end)}</span>} sub={s.project_end ? `프로젝트 종료일 ${formatDate(s.project_end)}` : "프로젝트 종료일 미설정"} />
       <Stat
         label="예상 종료 (현재 진행 기준)"
         value={<span className="text-sm">{s.expected_end ? formatDate(s.expected_end) : "-"}</span>}
-        tone={s.project_slip_days ? "text-red-700 dark:text-red-400" : undefined}
+        tone={s.project_slip_days ? "text-danger-text" : undefined}
         sub={s.project_slip_days ? `프로젝트 종료일보다 ${s.project_slip_days}일 늦음` : "지연·선후행을 반영한 계산"}
       />
       <Stat
@@ -133,7 +133,7 @@ function Baseline({ pid, v, perms, onChanged }: { pid: string; v: WbsView; perms
         )}
       </div>
       {s.pending_baseline && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm dark:border-amber-500/40 dark:bg-amber-500/10">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/30 bg-warning-subtle px-3 py-2 text-sm">
           <span>
             승인 대기: <b>{s.pending_baseline.title}</b> · {s.pending_baseline.requested_by} 요청 · {formatDateTime(s.pending_baseline.created_at)}
           </span>
@@ -171,8 +171,8 @@ function ProgressCell({ it }: { it: WbsItem }) {
   if (it.kind === "MILESTONE") return <span className="muted text-xs">{it.status === "DONE" ? "달성" : "-"}</span>;
   return (
     <div className="flex items-center gap-1.5">
-      <div className="h-1.5 w-14 rounded-full bg-slate-200 dark:bg-slate-700">
-        <div className={cx("h-1.5 rounded-full", it.delay?.kind === "OVERDUE" ? "bg-red-500" : "bg-indigo-500")} style={{ width: `${Math.min(100, it.progress)}%` }} />
+      <div className="h-1.5 w-14 rounded-full bg-surface-muted">
+        <div className={cx("h-1.5 rounded-full", it.delay?.kind === "OVERDUE" ? "bg-danger" : "bg-primary")} style={{ width: `${Math.min(100, it.progress)}%` }} />
       </div>
       <span className="text-xs tabular-nums">{Math.round(it.progress)}%</span>
     </div>
@@ -213,7 +213,7 @@ function WbsTable({
     <div className="overflow-x-auto">
       <table className="w-full min-w-[60rem] text-sm">
         <thead>
-          <tr className="muted border-b border-slate-200 text-left text-xs whitespace-nowrap dark:border-slate-700">
+          <tr className="muted border-b border-border text-left text-xs whitespace-nowrap">
             <th className="py-1.5 pr-2 font-medium">WBS</th>
             <th className="py-1.5 pr-2 font-medium">작업</th>
             <th className="py-1.5 pr-2 font-medium">담당</th>
@@ -226,7 +226,7 @@ function WbsTable({
         </thead>
         <tbody>
           {rows.map((it) => (
-            <tr key={it.id} className={cx("border-b border-slate-100 align-middle dark:border-slate-800", it.is_summary && "bg-slate-50/70 font-medium dark:bg-slate-800/40")}>
+            <tr key={it.id} className={cx("border-b border-border align-middle", it.is_summary && "bg-surface-muted/70 font-medium")}>
               <td className="py-1.5 pr-2 font-mono text-xs whitespace-nowrap">{it.code}</td>
               <td className="py-1.5 pr-2">
                 <div className="flex min-w-48 items-center gap-1" style={{ paddingLeft: `${it.depth * 16}px` }}>
@@ -235,12 +235,12 @@ function WbsTable({
                       {collapsed.has(it.id) ? "▸" : "▾"}
                     </button>
                   ) : (
-                    <span className="w-4 text-center text-xs text-indigo-500">{it.kind === "MILESTONE" ? "◆" : ""}</span>
+                    <span className="w-4 text-center text-xs text-primary">{it.kind === "MILESTONE" ? "◆" : ""}</span>
                   )}
-                  <button type="button" className="text-left hover:text-indigo-600 dark:hover:text-indigo-400" onClick={() => onOpen(it)}>
+                  <button type="button" className="text-left hover:text-primary" onClick={() => onOpen(it)}>
                     {it.title}
                   </button>
-                  {it.task_count > 0 && <span className="muted text-[11px]">· 회의 업무 {it.task_count}</span>}
+                  {it.task_count > 0 && <span className="muted text-caption">· 회의 업무 {it.task_count}</span>}
                 </div>
               </td>
               <td className="py-1.5 pr-2 text-xs whitespace-nowrap">{it.assignee ?? <span className="muted">-</span>}</td>
@@ -248,7 +248,7 @@ function WbsTable({
                 {it.kind === "MILESTONE" ? md(it.planned_end) : `${md(it.planned_start)} ~ ${md(it.planned_end)}`}
                 {it.planned_days && it.kind !== "MILESTONE" ? <span className="muted"> ({it.planned_days}일)</span> : null}
                 {it.baseline_variance_days ? (
-                  <span className={cx("ml-1", it.baseline_variance_days > 0 ? "text-red-600 dark:text-red-400" : "text-emerald-600")}>
+                  <span className={cx("ml-1", it.baseline_variance_days > 0 ? "text-danger-text" : "text-success-text")}>
                     기준 {it.baseline_variance_days > 0 ? "+" : ""}
                     {it.baseline_variance_days}일
                   </span>
@@ -267,7 +267,7 @@ function WbsTable({
                     <button
                       key={m.dir}
                       type="button"
-                      className="muted rounded px-1 text-sm hover:bg-slate-100 disabled:opacity-30 dark:hover:bg-slate-800"
+                      className="muted rounded px-1 text-sm hover:bg-surface-muted disabled:opacity-30"
                       aria-label={`${it.title} ${m.label}`}
                       title={m.label}
                       disabled={busy || !moveTarget(all, it, m.dir)}
@@ -277,11 +277,11 @@ function WbsTable({
                     </button>
                   ))}
                   {it.kind === "TASK" && (
-                    <button type="button" className="muted rounded px-1 text-sm hover:bg-slate-100 dark:hover:bg-slate-800" title="하위 작업 추가" aria-label={`${it.title} 하위 작업 추가`} onClick={() => onAddChild(it)} disabled={busy}>
+                    <button type="button" className="muted rounded px-1 text-sm hover:bg-surface-muted" title="하위 작업 추가" aria-label={`${it.title} 하위 작업 추가`} onClick={() => onAddChild(it)} disabled={busy}>
                       ＋
                     </button>
                   )}
-                  <button type="button" className="muted rounded px-1 text-sm hover:bg-slate-100 dark:hover:bg-slate-800" title="삭제" aria-label={`${it.title} 삭제`} onClick={() => onDelete(it)} disabled={busy}>
+                  <button type="button" className="muted rounded px-1 text-sm hover:bg-surface-muted" title="삭제" aria-label={`${it.title} 삭제`} onClick={() => onDelete(it)} disabled={busy}>
                     ✕
                   </button>
                 </td>
@@ -318,14 +318,14 @@ function Gantt({ rows, deps, today, scale, onOpen }: { rows: WbsItem[]; deps: Wb
     return d ? (which === "start" ? x(d) : xe(d)) : null;
   };
   return (
-    <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-      <svg width={W} height={H} role="img" aria-label="간트 차트" className="block text-slate-700 dark:text-slate-200">
+    <div className="overflow-x-auto rounded-lg border border-border">
+      <svg width={W} height={H} role="img" aria-label="간트 차트" className="block text-foreground-secondary">
         <defs>
           <marker id="wbs-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto">
-            <path d="M0,0 L8,4 L0,8 z" className="fill-slate-500 dark:fill-slate-400" />
+            <path d="M0,0 L8,4 L0,8 z" className="fill-muted-foreground" />
           </marker>
           <pattern id="wbs-slip" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect width="3" height="6" className="fill-red-400/70" />
+            <rect width="3" height="6" className="fill-danger/70" />
           </pattern>
         </defs>
         {/* weekends + month / day header */}
@@ -335,15 +335,15 @@ function Gantt({ rows, deps, today, scale, onOpen }: { rows: WbsItem[]; deps: Wb
           const first = d.endsWith("-01") || (d === range.start && monthRoom(d) * ppd >= 90);
           return (
             <g key={d}>
-              {scale === "day" && wd >= 5 && <rect x={x(d)} y={HEAD} width={ppd} height={H - HEAD} className="fill-slate-100 dark:fill-slate-800/60" />}
-              {scale === "week" && wd === 0 && <line x1={x(d)} x2={x(d)} y1={HEAD - 12} y2={H} className="stroke-slate-200 dark:stroke-slate-700" />}
+              {scale === "day" && wd >= 5 && <rect x={x(d)} y={HEAD} width={ppd} height={H - HEAD} className="fill-surface-muted" />}
+              {scale === "week" && wd === 0 && <line x1={x(d)} x2={x(d)} y1={HEAD - 12} y2={H} className="stroke-border" />}
               {first && (
                 <text x={x(d) + 2} y={12} className="fill-current text-[10px] font-semibold">
                   {+d.slice(0, 4)}년 {+d.slice(5, 7)}월
                 </text>
               )}
               {scale === "day" ? (
-                <text x={x(d) + ppd / 2} y={HEAD - 6} textAnchor="middle" className={cx("text-[9px]", wd >= 5 ? "fill-slate-400" : "fill-current")}>
+                <text x={x(d) + ppd / 2} y={HEAD - 6} textAnchor="middle" className={cx("text-[9px]", wd >= 5 ? "fill-muted-foreground" : "fill-current")}>
                   {+d.slice(8, 10)}
                 </text>
               ) : (
@@ -356,29 +356,29 @@ function Gantt({ rows, deps, today, scale, onOpen }: { rows: WbsItem[]; deps: Wb
             </g>
           );
         })}
-        <line x1={0} x2={W} y1={HEAD} y2={HEAD} className="stroke-slate-300 dark:stroke-slate-600" />
+        <line x1={0} x2={W} y1={HEAD} y2={HEAD} className="stroke-border-strong" />
         {rows.map((it, i) => {
           const y = HEAD + i * ROW;
           const late = it.delay && it.delay.kind !== "CHILD";
           return (
             <g key={it.id} className="cursor-pointer" onClick={() => onOpen(it)}>
               <title>{`${it.code} ${it.title}${it.delay ? ` — ${it.delay.label}` : ""}`}</title>
-              <rect x={0} y={y} width={W} height={ROW} className="fill-transparent hover:fill-indigo-50/60 dark:hover:fill-indigo-500/10" />
-              <line x1={0} x2={W} y1={y + ROW} y2={y + ROW} className="stroke-slate-100 dark:stroke-slate-800" />
+              <rect x={0} y={y} width={W} height={ROW} className="fill-transparent hover:fill-primary-subtle/60" />
+              <line x1={0} x2={W} y1={y + ROW} y2={y + ROW} className="stroke-border" />
               <text x={6 + it.depth * 10} y={y + ROW / 2 + 4} className={cx("fill-current text-[11px]", it.is_summary && "font-semibold")}>
-                <tspan className="fill-slate-400 font-mono">{it.code}</tspan> {it.title.length > 22 - it.depth ? `${it.title.slice(0, 21 - it.depth)}…` : it.title}
+                <tspan className="fill-muted-foreground font-mono">{it.code}</tspan> {it.title.length > 22 - it.depth ? `${it.title.slice(0, 21 - it.depth)}…` : it.title}
               </text>
               {it.baseline_start && it.baseline_end && it.kind !== "MILESTONE" && (
-                <rect x={x(it.baseline_start)} y={y + ROW - 7} width={xe(it.baseline_end) - x(it.baseline_start)} height={3} rx={1} className="fill-slate-400/70" />
+                <rect x={x(it.baseline_start)} y={y + ROW - 7} width={xe(it.baseline_end) - x(it.baseline_start)} height={3} rx={1} className="fill-muted-foreground/70" />
               )}
               {it.kind === "MILESTONE" && it.planned_end ? (
                 <path
                   d={`M${x(it.planned_end) + ppd / 2},${y + 6} l7,8 l-7,8 l-7,-8 z`}
-                  className={cx(it.status === "DONE" ? "fill-emerald-500" : late ? "fill-red-500" : "fill-indigo-600 dark:fill-indigo-400")}
+                  className={cx(it.status === "DONE" ? "fill-success" : late ? "fill-danger" : "fill-primary")}
                 />
               ) : it.planned_start && it.planned_end ? (
                 it.is_summary ? (
-                  <g className="fill-slate-700 dark:fill-slate-300">
+                  <g className="fill-foreground-secondary">
                     <rect x={x(it.planned_start)} y={y + 9} width={xe(it.planned_end) - x(it.planned_start)} height={6} />
                     <path d={`M${x(it.planned_start)},${y + 15} l0,5 l5,-5 z M${xe(it.planned_end)},${y + 15} l0,5 l-5,-5 z`} />
                   </g>
@@ -390,7 +390,7 @@ function Gantt({ rows, deps, today, scale, onOpen }: { rows: WbsItem[]; deps: Wb
                       width={xe(it.planned_end) - x(it.planned_start)}
                       height={ROW - 14}
                       rx={3}
-                      className={cx(it.status === "CANCELLED" ? "fill-slate-200 dark:fill-slate-700" : late ? "fill-red-200 dark:fill-red-500/30" : "fill-indigo-200 dark:fill-indigo-500/30")}
+                      className={cx(it.status === "CANCELLED" ? "fill-surface-muted" : late ? "fill-danger-subtle" : "fill-primary-subtle")}
                     />
                     <rect
                       x={x(it.planned_start)}
@@ -398,7 +398,7 @@ function Gantt({ rows, deps, today, scale, onOpen }: { rows: WbsItem[]; deps: Wb
                       width={((xe(it.planned_end) - x(it.planned_start)) * Math.min(100, it.progress)) / 100}
                       height={ROW - 14}
                       rx={3}
-                      className={cx(late ? "fill-red-500" : it.status === "DONE" ? "fill-emerald-500" : "fill-indigo-500")}
+                      className={cx(late ? "fill-danger" : it.status === "DONE" ? "fill-success" : "fill-primary")}
                     />
                   </g>
                 )
@@ -417,17 +417,17 @@ function Gantt({ rows, deps, today, scale, onOpen }: { rows: WbsItem[]; deps: Wb
           const x1 = ends(rows[pi], e.from);
           const x2 = ends(rows[si], e.to);
           if (x1 === null || x2 === null) return null;
-          return <path key={d.id} d={depPath(x1, yMid(pi), x2, yMid(si))} className="fill-none stroke-slate-500 dark:stroke-slate-400" strokeWidth={1.2} markerEnd="url(#wbs-arrow)" />;
+          return <path key={d.id} d={depPath(x1, yMid(pi), x2, yMid(si))} className="fill-none stroke-muted-foreground" strokeWidth={1.2} markerEnd="url(#wbs-arrow)" />;
         })}
         {dayDiff(range.start, today) >= 0 && (
           <g>
-            <line x1={x(today) + ppd / 2} x2={x(today) + ppd / 2} y1={HEAD - 4} y2={H} className="stroke-red-500" strokeWidth={1.5} strokeDasharray="4 3" />
-            <text x={x(today) + ppd / 2 + 3} y={HEAD - 20} className="fill-red-600 text-[9px] font-semibold">
+            <line x1={x(today) + ppd / 2} x2={x(today) + ppd / 2} y1={HEAD - 4} y2={H} className="stroke-danger" strokeWidth={1.5} strokeDasharray="4 3" />
+            <text x={x(today) + ppd / 2 + 3} y={HEAD - 20} className="fill-danger-text text-[9px] font-semibold">
               오늘
             </text>
           </g>
         )}
-        <line x1={LABEL - 1} x2={LABEL - 1} y1={0} y2={H} className="stroke-slate-300 dark:stroke-slate-600" />
+        <line x1={LABEL - 1} x2={LABEL - 1} y1={0} y2={H} className="stroke-border-strong" />
       </svg>
     </div>
   );
@@ -498,7 +498,7 @@ const SOURCE_LABEL: Record<string, string> = { USER: "", APPROVAL: "승인 반�
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+    <div className="space-y-2 border-t border-border pt-3">
       <h4 className="text-sm font-semibold">{title}</h4>
       {children}
     </div>
@@ -700,7 +700,7 @@ function ItemDialog({
                   <span className="muted">선행</span> <span className="font-mono">{p.code}</span> {p.title} · {DEP_LABEL[p.type]}
                   {lagText(p.lag_days)}
                   {canEdit && (
-                    <button type="button" className="muted ml-auto hover:text-red-600" aria-label={`선행 ${p.title} 삭제`} disabled={busy} onClick={() => void act(() => deleteDependency(p.id))}>
+                    <button type="button" className="muted ml-auto hover:text-danger-text" aria-label={`선행 ${p.title} 삭제`} disabled={busy} onClick={() => void act(() => deleteDependency(p.id))}>
                       ✕
                     </button>
                   )}
@@ -753,14 +753,14 @@ function ItemDialog({
             <ul className="space-y-1 text-xs">
               {tasks.data?.map((t) => (
                 <li key={t.id} className="flex items-center gap-2">
-                  <Link href={`/meetings/${t.meeting_id}`} className="muted hover:text-indigo-600">
+                  <Link href={`/meetings/${t.meeting_id}`} className="muted hover:text-primary">
                     {formatDate(t.meeting_date)} {t.meeting_title}
                   </Link>
                   <span className="min-w-0 flex-1 truncate">
                     {t.task} · {t.assignee}
                   </span>
                   {canEdit && (
-                    <button type="button" className="muted hover:text-red-600" aria-label={`${t.task} 연결 해제`} disabled={busy} onClick={() => void act(() => unlinkTask(item.id, t.id))}>
+                    <button type="button" className="muted hover:text-danger-text" aria-label={`${t.task} 연결 해제`} disabled={busy} onClick={() => void act(() => unlinkTask(item.id, t.id))}>
                       ✕
                     </button>
                   )}
@@ -900,7 +900,7 @@ export function ProjectWbsTab({ projectId }: { projectId: string }) {
                 <button
                   key={s}
                   type="button"
-                  className={cx("rounded px-2 py-1", scale === s ? "bg-indigo-600 text-white" : "muted hover:bg-slate-100 dark:hover:bg-slate-800")}
+                  className={cx("rounded px-2 py-1", scale === s ? "bg-primary text-primary-foreground" : "muted hover:bg-surface-muted")}
                   onClick={() => setScale(s)}
                   aria-pressed={scale === s}
                 >

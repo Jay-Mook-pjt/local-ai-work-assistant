@@ -16,21 +16,21 @@ import type { ExecutionStatus, StepStatus, WorkflowExecutionDetail, WorkflowStep
 
 const ID = /^[0-9a-f]{32}$/;
 const EXEC_TONE: Record<ExecutionStatus, string> = {
-  RUNNING: "bg-indigo-100 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300",
-  WAITING: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  COMPLETED: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
-  FAILED: "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300",
-  REJECTED: "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-300",
-  CANCELLED: "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300",
+  RUNNING: "bg-primary-subtle text-primary",
+  WAITING: "bg-warning-subtle text-warning-text",
+  COMPLETED: "bg-success-subtle text-success-text",
+  FAILED: "bg-danger-subtle text-danger-text",
+  REJECTED: "bg-surface-muted text-foreground-secondary",
+  CANCELLED: "bg-surface-muted text-foreground-secondary",
 };
 const DOT: Record<StepStatus, string> = {
-  PENDING: "border-slate-300 bg-white dark:border-slate-600 dark:bg-slate-900",
-  RUNNING: "border-indigo-500 bg-indigo-500",
-  WAITING: "border-amber-500 bg-amber-400",
-  DONE: "border-emerald-500 bg-emerald-500",
-  FAILED: "border-red-500 bg-red-500",
-  SKIPPED: "border-slate-400 bg-slate-300 dark:bg-slate-600",
-  REJECTED: "border-slate-500 bg-slate-500",
+  PENDING: "border-border-strong bg-surface",
+  RUNNING: "border-primary bg-primary",
+  WAITING: "border-warning bg-warning",
+  DONE: "border-success bg-success",
+  FAILED: "border-danger bg-danger",
+  SKIPPED: "border-border-strong bg-surface-muted",
+  REJECTED: "border-border-strong bg-neutral",
 };
 
 function ExecBadge({ s }: { s: ExecutionStatus }) {
@@ -60,11 +60,11 @@ function StepDecision({ executionId, step, onDone }: { executionId: string; step
     }
   };
   return (
-    <div className="mt-2 space-y-2 rounded-lg border border-amber-200 bg-amber-50/60 p-3 dark:border-amber-500/30 dark:bg-amber-500/5">
+    <div className="mt-2 space-y-2 rounded-lg border border-warning/30 bg-warning-subtle/60 p-3">
       {step.guide && <p className="text-xs">{step.guide}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {step.link && (
-          <Link href={step.link} className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm hover:bg-white dark:border-slate-700 dark:hover:bg-slate-800">
+          <Link href={step.link} className="inline-flex items-center gap-1 rounded-lg border border-border-strong px-3 py-1.5 text-sm hover:bg-white">
             열어서 확인하기 <Icon name="file" className="h-3.5 w-3.5" />
           </Link>
         )}
@@ -83,7 +83,7 @@ function StepDecision({ executionId, step, onDone }: { executionId: string; step
           </Button>
         )}
       </div>
-      {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
       <ConfirmDialog
         open={confirm !== null}
         title={confirm === "approve" ? `‘${step.label}’ 단계를 승인할까요?` : confirm === "reject" ? "반려하고 워크플로를 끝낼까요?" : "이 단계를 건너뛸까요?"}
@@ -135,19 +135,19 @@ function Detail({ id, onChanged }: { id: string; onChanged: () => void }) {
       </div>
       {data.error && <Alert title={data.status === "REJECTED" ? "반려되었습니다." : "멈춘 단계가 있습니다."}>{data.error}</Alert>}
       {actionError && <Alert title="처리하지 못했습니다.">{actionError}</Alert>}
-      <ol className="relative space-y-3 border-l border-slate-200 pl-5 dark:border-slate-800">
+      <ol className="relative space-y-3 border-l border-border pl-5">
         {data.steps.map((s) => (
           <li key={s.name} className="relative">
             <span className={cx("absolute top-1.5 -left-[1.6rem] h-3 w-3 rounded-full border-2", DOT[s.status])} aria-hidden />
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className={cx("font-medium", s.status === "PENDING" && "muted")}>{s.label}</span>
               <span className="muted text-xs">{KIND_LABEL[s.kind]}</span>
-              <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">{STEP_LABEL[s.status]}</Badge>
+              <Badge className="bg-surface-muted text-foreground-secondary">{STEP_LABEL[s.status]}</Badge>
               {s.attempt > 1 && <span className="muted text-xs">시도 {s.attempt}회</span>}
             </div>
             {/* approval / person steps explain themselves in the decision box; afterwards the decision is shown instead */}
             {s.message && (s.kind === "AUTO" || s.kind === "WAIT" || (s.kind === "USER" && s.status === "DONE")) && <p className="muted mt-0.5 text-xs">{s.message}</p>}
-            {s.error && <p className="mt-0.5 text-xs text-red-600 dark:text-red-400">{s.error}</p>}
+            {s.error && <p className="mt-0.5 text-xs text-danger-text">{s.error}</p>}
             {s.decided_by && (
               <p className="muted mt-0.5 text-xs">
                 {s.status === "REJECTED" ? "반려" : s.status === "SKIPPED" ? "건너뜀" : "승인"}: {s.decided_by}
@@ -169,14 +169,14 @@ function Detail({ id, onChanged }: { id: string; onChanged: () => void }) {
               <StepDecision executionId={data.id} step={s} onDone={(d) => (setData(d), onChanged())} />
             )}
             {s.status !== "WAITING" && s.link && s.status !== "PENDING" && (
-              <Link href={s.link} className="mt-0.5 inline-block text-xs text-indigo-600 hover:underline dark:text-indigo-400">
+              <Link href={s.link} className="mt-0.5 inline-block text-xs text-primary hover:underline">
                 열기
               </Link>
             )}
           </li>
         ))}
       </ol>
-      <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+      <div className="flex flex-wrap gap-2 border-t border-border pt-3">
         {data.status === "FAILED" && (
           <Button icon="refresh" loading={busy === "retry"} onClick={() => void act("retry", () => retryExecution(id))}>
             실패한 단계부터 다시 실행
@@ -268,10 +268,10 @@ function StartForm({ onStarted, initialMeeting }: { onStarted: (id: string) => v
               <input id="wf-from" type="date" className="field w-auto" value={from} onChange={(e) => setPeriod([e.target.value, to])} aria-label="시작일" />
               <span className="muted">~</span>
               <input type="date" className="field w-auto" value={to} onChange={(e) => setPeriod([from, e.target.value])} aria-label="종료일" />
-              <button type="button" className="rounded border border-slate-300 px-2 py-1 text-xs dark:border-slate-700" onClick={() => setPeriod(presetPeriod("this_week"))}>
+              <button type="button" className="rounded border border-border-strong px-2 py-1 text-xs" onClick={() => setPeriod(presetPeriod("this_week"))}>
                 이번 주
               </button>
-              <button type="button" className="rounded border border-slate-300 px-2 py-1 text-xs dark:border-slate-700" onClick={() => setPeriod(presetPeriod("last_week"))}>
+              <button type="button" className="rounded border border-border-strong px-2 py-1 text-xs" onClick={() => setPeriod(presetPeriod("last_week"))}>
                 지난주
               </button>
             </div>
@@ -314,7 +314,7 @@ function WorkflowView() {
                   <button
                     type="button"
                     onClick={() => setSelected(p.execution_id)}
-                    className="w-full rounded-lg border border-amber-200 px-3 py-2 text-left text-sm hover:bg-amber-50 dark:border-amber-500/30 dark:hover:bg-amber-500/10"
+                    className="w-full rounded-lg border border-warning/30 px-3 py-2 text-left text-sm hover:bg-warning-subtle"
                   >
                     <span className="font-medium">{p.step.label}</span> <span className="muted text-xs">({KIND_LABEL[p.step.kind]})</span>
                     <span className="muted block text-xs break-words">
@@ -348,7 +348,7 @@ function WorkflowView() {
                     onClick={() => setSelected(x.id)}
                     className={cx(
                       "w-full rounded-lg px-2.5 py-2 text-left text-sm",
-                      active === x.id ? "bg-indigo-50 dark:bg-indigo-500/15" : "hover:bg-slate-100 dark:hover:bg-slate-800",
+                      active === x.id ? "bg-primary-subtle" : "hover:bg-surface-muted",
                     )}
                   >
                     <span className="flex items-center justify-between gap-2">

@@ -12,11 +12,11 @@ import { BY_LABEL, CERTAINTY_LABEL, CERTAINTY_TONE, STATE_LABEL, STATE_TONE } fr
 import { listDecisions, type RecordFilters } from "@/services/tasks";
 
 const STATUS: Record<string, [string, string]> = {
-  ACTIVE: ["유효", "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"],
-  CHANGED: ["변경됨", "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300"],
-  CANCELLED: ["취소", "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300"],
-  ON_HOLD: ["보류", "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"],
-  RECORDED: ["회의록 기록", "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"],
+  ACTIVE: ["유효", "bg-success-subtle text-success-text"],
+  CHANGED: ["변경됨", "bg-surface-muted text-foreground-secondary"],
+  CANCELLED: ["취소", "bg-surface-muted text-foreground-secondary"],
+  ON_HOLD: ["보류", "bg-warning-subtle text-warning-text"],
+  RECORDED: ["회의록 기록", "bg-surface-muted text-foreground-secondary"],
 };
 
 type View = "list" | "threads";
@@ -43,7 +43,7 @@ function DecisionList() {
               const [label, tone] = STATUS[d.status] ?? [d.status, ""];
               const replaced = d.kind === "CONFIRMED" && d.status !== "ACTIVE";
               return (
-                <li key={d.id} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+                <li key={d.id} className="rounded-lg border border-border p-3 text-sm">
                   <div className="mb-1 flex flex-wrap items-center gap-2">
                     <Badge className={tone}>{label}</Badge>
                     {d.certainty && (

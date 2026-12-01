@@ -28,15 +28,15 @@ function ThreadCard({ t, onChanged }: { t: DecisionThread; onChanged: (t: Decisi
     }
   };
   return (
-    <li className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+    <li className="rounded-lg border border-border p-3">
       <div className="flex flex-wrap items-center gap-2">
         <Badge className={STATE_TONE[t.state]}>{t.state_label}</Badge>
-        {t.change_count > 0 && <Badge className="bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300">변경 {t.change_count}회</Badge>}
+        {t.change_count > 0 && <Badge className="bg-ai-subtle text-ai-text">변경 {t.change_count}회</Badge>}
         <span className="muted text-xs">
           결정 {t.item_count}건 · {t.first_date}
           {t.latest_date && t.latest_date !== t.first_date ? ` ~ ${t.latest_date}` : ""}
         </span>
-        <button type="button" className="muted ml-auto text-xs hover:text-indigo-600" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        <button type="button" className="muted ml-auto text-xs hover:text-primary" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
           {open ? "접기" : "변경 이력 보기"}
         </button>
       </div>
@@ -44,21 +44,21 @@ function ThreadCard({ t, onChanged }: { t: DecisionThread; onChanged: (t: Decisi
         <span className="muted text-xs">현재 유효 결정 </span>
         {t.current ? <b>{t.current}</b> : <span className="muted">없음 (확정된 결정 없음)</span>}
       </p>
-      {trail && <p className="mt-0.5 text-xs text-violet-700 dark:text-violet-300">확정 값 변화: {trail}</p>}
+      {trail && <p className="mt-0.5 text-xs text-ai-text">확정 값 변화: {trail}</p>}
       {t.needs.map((n) => (
-        <p key={n} className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+        <p key={n} className="mt-1 text-xs text-warning-text">
           확인 필요: {n}
         </p>
       ))}
       {open && (
-        <ol className="mt-3 space-y-2 border-l border-slate-200 pl-3 dark:border-slate-700">
+        <ol className="mt-3 space-y-2 border-l border-border pl-3">
           {t.items.map((i) => {
             const e = eventAt.get(i.source_ref);
             return (
               <li key={i.id} className={cx("text-sm", i.is_current && "font-medium")}>
                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                   {i.meeting_id ? (
-                    <Link href={`/meetings/${i.meeting_id}${i.timestamp ? `?ts=${i.timestamp}` : ""}`} className="muted hover:text-indigo-600">
+                    <Link href={`/meetings/${i.meeting_id}${i.timestamp ? `?ts=${i.timestamp}` : ""}`} className="muted hover:text-primary">
                       {i.meeting_date} {i.meeting_title}
                       {i.timestamp ? ` · ${i.timestamp}` : ""}
                     </Link>
@@ -71,11 +71,11 @@ function ThreadCard({ t, onChanged }: { t: DecisionThread; onChanged: (t: Decisi
                     {i.certainty_why ? ` · “${i.certainty_why}”` : ""}
                   </span>
                   {e && (
-                    <Badge className={e.kind === "CHANGE" ? "bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300" : "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300"}>
+                    <Badge className={e.kind === "CHANGE" ? "bg-ai-subtle text-ai-text" : "bg-danger-subtle text-danger-text"}>
                       {e.kind === "CHANGE" ? "변경" : "충돌"} · {e.what.join("·")}
                     </Badge>
                   )}
-                  {i.is_current && <Badge className="bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">현재 유효</Badge>}
+                  {i.is_current && <Badge className="bg-success-subtle text-success-text">현재 유효</Badge>}
                 </div>
                 <p className="mt-0.5 break-words">{i.content}</p>
                 {i.evidence && i.evidence !== i.content && <p className="muted text-xs break-words">원문 발언: “{i.evidence}”</p>}
@@ -100,7 +100,7 @@ function ThreadCard({ t, onChanged }: { t: DecisionThread; onChanged: (t: Decisi
           })}
         </ol>
       )}
-      {err && <p className="mt-1 text-xs text-red-600">{err}</p>}
+      {err && <p className="mt-1 text-xs text-danger-text">{err}</p>}
     </li>
   );
 }
@@ -137,7 +137,7 @@ export function DecisionThreads({ projectId }: { projectId: string }) {
         <button
           type="button"
           onClick={() => setState(undefined)}
-          className={cx("rounded-full border px-2.5 py-1 text-xs", !state ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" : "border-slate-300 dark:border-slate-700")}
+          className={cx("rounded-full border px-2.5 py-1 text-xs", !state ? "border-primary bg-primary-subtle text-primary" : "border-border-strong")}
         >
           전체 {total}
         </button>
@@ -148,7 +148,7 @@ export function DecisionThreads({ projectId }: { projectId: string }) {
             onClick={() => setState(state === s ? undefined : s)}
             className={cx(
               "rounded-full border px-2.5 py-1 text-xs",
-              state === s ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" : "border-slate-300 dark:border-slate-700",
+              state === s ? "border-primary bg-primary-subtle text-primary" : "border-border-strong",
             )}
           >
             {STATE_LABEL[s]} {data?.counts[s] ?? 0}

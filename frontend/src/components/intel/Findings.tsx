@@ -27,13 +27,13 @@ export function FindingRow({ f, showMeeting = true }: { f: Finding; showMeeting?
     <li className="py-3">
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
         <Badge className={TYPE_TONE[f.finding_type]}>{f.type_label || TYPE_LABEL[f.finding_type]}</Badge>
-        <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+        <Badge className="bg-surface-muted text-foreground-secondary">
           {TARGET_LABEL[f.target_type]} · {f.aspect_label}
         </Badge>
-        {review && <Badge className="bg-indigo-100 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300">{review}</Badge>}
+        {review && <Badge className="bg-primary-subtle text-primary">{review}</Badge>}
         <span className="muted">{f.origin_label}</span>
         {showMeeting && f.meeting_date && (
-          <Link href={meetingHref(f.meeting_id, f.timestamp)} className="muted hover:text-indigo-600">
+          <Link href={meetingHref(f.meeting_id, f.timestamp)} className="muted hover:text-primary">
             {f.meeting_date} {f.meeting_title}
             {f.timestamp && ` · ${f.timestamp}`}
           </Link>
@@ -48,11 +48,11 @@ export function FindingRow({ f, showMeeting = true }: { f: Finding; showMeeting?
         </p>
       )}
       {f.evidence && <p className="muted mt-1 text-xs break-words">근거: “{f.evidence}”</p>}
-      {f.note && <p className="mt-1 text-xs break-words text-slate-600 dark:text-slate-400">{f.note}</p>}
+      {f.note && <p className="mt-1 text-xs break-words text-foreground-secondary">{f.note}</p>}
       {f.ref_meeting_id && f.ref_meeting_id !== f.meeting_id && (
         <p className="muted mt-1 text-xs">
           비교한 이전 기록:{" "}
-          <Link href={meetingHref(f.ref_meeting_id, null)} className="hover:text-indigo-600">
+          <Link href={meetingHref(f.ref_meeting_id, null)} className="hover:text-primary">
             {f.ref_meeting_date} {f.ref_meeting_title}
           </Link>
         </p>
@@ -106,7 +106,7 @@ export function ProjectFindings({ projectId }: { projectId: string }) {
         <button
           type="button"
           onClick={() => setType(undefined)}
-          className={cx("rounded-full border px-2.5 py-1 text-xs", !type ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" : "border-slate-300 dark:border-slate-700")}
+          className={cx("rounded-full border px-2.5 py-1 text-xs", !type ? "border-primary bg-primary-subtle text-primary" : "border-border-strong")}
         >
           전체 {total}
         </button>
@@ -117,7 +117,7 @@ export function ProjectFindings({ projectId }: { projectId: string }) {
             onClick={() => setType(type === t ? undefined : t)}
             className={cx(
               "rounded-full border px-2.5 py-1 text-xs",
-              type === t ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" : "border-slate-300 dark:border-slate-700",
+              type === t ? "border-primary bg-primary-subtle text-primary" : "border-border-strong",
             )}
           >
             {TYPE_LABEL[t]} {data?.counts[t] ?? 0}
@@ -151,7 +151,7 @@ export function ProjectFindings({ projectId }: { projectId: string }) {
         <p className="muted text-sm">{total === 0 && !q && !aspect ? "아직 분석 결과가 없습니다. 회의가 2회 이상 쌓이면 이전 회의와 비교한 결과가 표시됩니다." : "조건에 맞는 결과가 없습니다."}</p>
       )}
       {data && data.items.length > 0 && (
-        <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+        <ul className="divide-y divide-border">
           {data.items.map((f) => (
             <FindingRow key={f.id} f={f} />
           ))}
@@ -172,7 +172,7 @@ export function MeetingFindingsCard({ meetingId, projectId }: { meetingId: strin
     <Card
       title={`이전 회의와 비교 (${data?.length ?? 0})`}
       action={
-        <Link href={`/projects/${projectId}?tab=continuity`} className="text-xs text-indigo-600 hover:underline dark:text-indigo-400">
+        <Link href={`/projects/${projectId}?tab=continuity`} className="text-xs text-primary hover:underline">
           프로젝트 전체 보기
         </Link>
       }
@@ -185,14 +185,14 @@ export function MeetingFindingsCard({ meetingId, projectId }: { meetingId: strin
           {shown.length === 0 ? (
             <p className="muted text-sm">충돌·확인 필요·변경·지연 항목이 없습니다.</p>
           ) : (
-            <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+            <ul className="divide-y divide-border">
               {shown.map((f) => (
                 <FindingRow key={f.id} f={f} showMeeting={false} />
               ))}
             </ul>
           )}
           {items.length > attention.length && (
-            <button type="button" onClick={() => setAll((v) => !v)} className="muted mt-2 text-xs hover:text-indigo-600">
+            <button type="button" onClick={() => setAll((v) => !v)} className="muted mt-2 text-xs hover:text-primary">
               {all ? "주의 항목만 보기" : `계속·신규·완료 포함 전체 ${items.length}건 보기`}
             </button>
           )}

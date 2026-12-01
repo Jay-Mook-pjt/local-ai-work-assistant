@@ -27,7 +27,7 @@ export default function RequirementsPage() {
   const name = (pid: string) => {
     const p = projects.data?.find((x) => x.id === pid);
     return (
-      <Link href={`/projects/${pid}?tab=requirements`} className="hover:text-indigo-600">
+      <Link href={`/projects/${pid}?tab=requirements`} className="hover:text-primary">
         {p ? p.project_code : "…"}
       </Link>
     );

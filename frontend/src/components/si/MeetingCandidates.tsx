@@ -18,9 +18,9 @@ function CandidateRow({ c, projectId, meetingId, canDecide, busy, onDecide }: { 
   const p = c.proposed as Record<string, string | null>;
   const ts = c.evidence?.timestamp;
   return (
-    <li className="space-y-1 rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-700">
+    <li className="space-y-1 rounded-lg border border-border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <Badge className={c.kind === "REQ_CANDIDATE" ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300" : "bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300"}>
+        <Badge className={c.kind === "REQ_CANDIDATE" ? "bg-primary-subtle text-primary" : "bg-warning-subtle text-warning-text"}>
           {c.kind_label} 후보
         </Badge>
         {c.status === "PENDING" && canDecide ? (
@@ -44,14 +44,14 @@ function CandidateRow({ c, projectId, meetingId, canDecide, busy, onDecide }: { 
         <p className="muted text-xs">
           근거 발언{" "}
           {ts && (
-            <Link href={`/meetings/${meetingId}?tab=transcript#t=${ts}`} className="font-mono hover:text-indigo-600">
+            <Link href={`/meetings/${meetingId}?tab=transcript#t=${ts}`} className="font-mono hover:text-primary">
               [{ts}]
             </Link>
           )}{" "}
           “{c.evidence.quote}”
         </p>
       )}
-      {c.evidence?.similar_to && <p className="text-xs text-amber-700 dark:text-amber-400">이미 있는 {c.evidence.similar_to}와 비슷합니다. 중복인지 확인하세요.</p>}
+      {c.evidence?.similar_to && <p className="text-xs text-warning-text">이미 있는 {c.evidence.similar_to}와 비슷합니다. 중복인지 확인하세요.</p>}
       <div className="flex flex-wrap items-center gap-2">
         {c.status === "PENDING" ? (
           canDecide ? (
@@ -67,7 +67,7 @@ function CandidateRow({ c, projectId, meetingId, canDecide, busy, onDecide }: { 
             <span className="muted text-xs">PM·PL이 등록 여부를 정합니다.</span>
           )
         ) : c.status === "APPROVED" ? (
-          <span className="text-xs text-emerald-700 dark:text-emerald-400">
+          <span className="text-xs text-success-text">
             {c.decided_by} 등록 ·{" "}
             {c.created && (
               <Link href={`/projects/${projectId}?tab=${c.kind === "REQ_CANDIDATE" ? "requirements" : "changes"}`} className="font-mono hover:underline">

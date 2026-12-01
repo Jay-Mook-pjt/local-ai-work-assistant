@@ -30,14 +30,14 @@ const DONE = new Set(["DONE", "COMPLETED"]);
  * AI said X; is X confirmed in the project now? Keeps AI analysis and user-confirmed data apart (rule 9).
  */
 function Approval({ said, current, unconfirmed }: { said: string; current?: string | null; unconfirmed?: boolean }) {
-  if (unconfirmed) return <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">확인 필요</Badge>;
+  if (unconfirmed) return <Badge className="bg-warning-subtle text-warning-text">확인 필요</Badge>;
   if (current == null) return null;
   const applied = current === said || (DONE.has(said) && DONE.has(current));
   return applied ? (
-    <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">반영됨</Badge>
+    <Badge className="bg-success-subtle text-success-text">반영됨</Badge>
   ) : (
     <span title="프로젝트 메모리 탭에서 승인하면 반영됩니다">
-      <Badge className="bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">승인 전 · 현재 {STATUS[current] ?? current}</Badge>
+      <Badge className="bg-surface-muted text-foreground-secondary">승인 전 · 현재 {STATUS[current] ?? current}</Badge>
     </span>
   );
 }
@@ -65,7 +65,7 @@ function Quote({ text, ts, onJump }: { text?: string; ts?: string; onJump?: (ts:
 
 function TaskRow({ t, onJump, unconfirmed }: { t: ContinuityTask; onJump?: (ts: string) => void; unconfirmed?: boolean }) {
   return (
-    <li className="rounded-lg border border-slate-200 p-2.5 dark:border-slate-800">
+    <li className="rounded-lg border border-border p-2.5">
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{t.text}</span>
         {!unconfirmed && t.status && (
@@ -104,18 +104,18 @@ export function ContinuityView({
   const fresh = minutes.discussion_items.filter((_, i) => !linked.has(i));
   const progressCount = c.completed_items.length + c.ongoing_items.length + c.delayed_items.length + c.stopped_items.length;
   const chips: [string, number, string][] = [
-    ["완료", c.completed_items.length, "text-emerald-700 dark:text-emerald-400"],
-    ["진행", c.ongoing_items.length + c.carried_over_items.length, "text-indigo-700 dark:text-indigo-300"],
-    ["지연", c.delayed_items.length, "text-red-700 dark:text-red-400"],
-    ["확인 필요", c.unconfirmed_items.length, "text-amber-700 dark:text-amber-400"],
+    ["완료", c.completed_items.length, "text-success-text"],
+    ["진행", c.ongoing_items.length + c.carried_over_items.length, "text-primary"],
+    ["지연", c.delayed_items.length, "text-danger-text"],
+    ["확인 필요", c.unconfirmed_items.length, "text-warning-text"],
     ["신규 업무", c.new_items.length, ""],
-    ["변경된 결정", c.changed_decisions.length, "text-red-700 dark:text-red-400"],
+    ["변경된 결정", c.changed_decisions.length, "text-danger-text"],
   ];
   return (
     <Card
       title="이전 회의와의 연속성"
       action={
-        <Link href={`/meetings/${meetingId}?tab=project`} className="text-xs text-indigo-600 hover:underline dark:text-indigo-400">
+        <Link href={`/meetings/${meetingId}?tab=project`} className="text-xs text-primary hover:underline">
           변경 승인하기 →
         </Link>
       }
@@ -161,9 +161,9 @@ export function ContinuityView({
           <section className="space-y-3">
             <h3 className="text-sm font-semibold">이전 결정사항의 진행상황</h3>
             {[...c.changed_decisions, ...c.reaffirmed_decisions].map((d, i) => (
-              <div key={i} className={cx("rounded-lg border p-2.5", d.change === "REAFFIRMED" ? "border-slate-200 dark:border-slate-800" : "border-red-200 dark:border-red-500/30")}>
+              <div key={i} className={cx("rounded-lg border p-2.5", d.change === "REAFFIRMED" ? "border-border" : "border-danger/30")}>
                 <div className="mb-1 flex flex-wrap items-center gap-2">
-                  <Badge className={d.change === "REAFFIRMED" ? "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" : "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300"}>
+                  <Badge className={d.change === "REAFFIRMED" ? "bg-surface-muted text-foreground-secondary" : "bg-danger-subtle text-danger-text"}>
                     {CHANGE[d.change]}
                   </Badge>
                   <SourceChip s={d} />
@@ -192,7 +192,7 @@ export function ContinuityView({
         <section className="space-y-3">
           <h3 className="text-sm font-semibold">이전 업무 진행상황</h3>
           {progressCount + c.unconfirmed_items.length === 0 && <p className="muted text-xs">이전 회의의 미완료 업무가 없습니다.</p>}
-          <Group title="완료된 업무" count={c.completed_items.length} tone="text-emerald-700 dark:text-emerald-400">
+          <Group title="완료된 업무" count={c.completed_items.length} tone="text-success-text">
             {c.completed_items.map((t, i) => (
               <TaskRow key={i} t={t} onJump={onJump} />
             ))}
@@ -202,7 +202,7 @@ export function ContinuityView({
               <TaskRow key={i} t={t} onJump={onJump} />
             ))}
           </Group>
-          <Group title="지연" count={c.delayed_items.length} tone="text-red-700 dark:text-red-400">
+          <Group title="지연" count={c.delayed_items.length} tone="text-danger-text">
             {c.delayed_items.map((t, i) => (
               <TaskRow key={i} t={t} onJump={onJump} />
             ))}
@@ -212,7 +212,7 @@ export function ContinuityView({
               <TaskRow key={i} t={t} onJump={onJump} />
             ))}
           </Group>
-          <Group title="미완료 · 이번 회의에서 확인되지 않음" count={c.unconfirmed_items.length} tone="text-amber-700 dark:text-amber-400">
+          <Group title="미완료 · 이번 회의에서 확인되지 않음" count={c.unconfirmed_items.length} tone="text-warning-text">
             {c.unconfirmed_items.map((t, i) => (
               <TaskRow key={i} t={t} unconfirmed />
             ))}
@@ -223,7 +223,7 @@ export function ContinuityView({
           <h3 className="text-sm font-semibold">이번 회의 업무</h3>
           <Group title="이전 업무를 이어서 하는 업무" count={c.carried_over_items.length}>
             {c.carried_over_items.map((t, i) => (
-              <li key={i} className="rounded-lg border border-slate-200 p-2.5 dark:border-slate-800">
+              <li key={i} className="rounded-lg border border-border p-2.5">
                 <p className="font-medium">{t.task}</p>
                 <p className="muted mt-0.5 text-xs">
                   {t.assignee} · {t.deadline} · 이전 업무 &lsquo;{t.text}&rsquo; <SourceChip s={t} />
@@ -233,7 +233,7 @@ export function ContinuityView({
           </Group>
           <Group title="신규 업무" count={c.new_items.length}>
             {c.new_items.map((t, i) => (
-              <li key={i} className="rounded-lg border border-slate-200 p-2.5 dark:border-slate-800">
+              <li key={i} className="rounded-lg border border-border p-2.5">
                 <p className="font-medium">{t.task}</p>
                 <p className="muted mt-0.5 text-xs">
                   {t.assignee} · {t.deadline}
@@ -247,9 +247,9 @@ export function ContinuityView({
         {(c.resolved_issues.length > 0 || c.unresolved_issues.length > 0) && (
           <section className="space-y-3">
             <h3 className="text-sm font-semibold">이전 이슈</h3>
-            <Group title="해결된 이슈" count={c.resolved_issues.length} tone="text-emerald-700 dark:text-emerald-400">
+            <Group title="해결된 이슈" count={c.resolved_issues.length} tone="text-success-text">
               {c.resolved_issues.map((x, i) => (
-                <li key={i} className="rounded-lg border border-slate-200 p-2.5 dark:border-slate-800">
+                <li key={i} className="rounded-lg border border-border p-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span>{x.text}</span>
                     <SourceChip s={x} />
@@ -261,10 +261,10 @@ export function ContinuityView({
             </Group>
             <Group title="해결되지 않았거나 확인되지 않은 이슈" count={c.unresolved_issues.length}>
               {c.unresolved_issues.map((x, i) => (
-                <li key={i} className="rounded-lg border border-slate-200 p-2.5 dark:border-slate-800">
+                <li key={i} className="rounded-lg border border-border p-2.5">
                   <div className="flex flex-wrap items-center gap-2">
                     <span>{x.text}</span>
-                    <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">{STATUS[x.status] ?? x.status}</Badge>
+                    <Badge className="bg-warning-subtle text-warning-text">{STATUS[x.status] ?? x.status}</Badge>
                     <SourceChip s={x} />
                   </div>
                   <Quote text={x.evidence} ts={x.timestamp} onJump={onJump} />
@@ -277,7 +277,7 @@ export function ContinuityView({
         {c.next_meeting_agenda.length > 0 && (
           <section>
             <h3 className="mb-1.5 text-sm font-semibold">
-              다음 회의 추천 안건 <Badge className="ml-1 bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">AI 추천</Badge>
+              다음 회의 추천 안건 <Badge className="ml-1 bg-warning-subtle text-warning-text">AI 추천</Badge>
             </h3>
             <ul className="list-disc space-y-0.5 pl-5">
               {c.next_meeting_agenda.map((x, i) => (

@@ -27,9 +27,9 @@ export function JobProgress({ job, onRetry, retrying }: { job: Job; onRetry: () 
                 <span
                   className={cx(
                     "flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold",
-                    done && "bg-indigo-600 text-white",
-                    active && "bg-indigo-100 text-indigo-700 ring-2 ring-indigo-500 dark:bg-indigo-500/20 dark:text-indigo-300",
-                    !done && !active && "bg-slate-100 text-slate-400 dark:bg-slate-800",
+                    done && "bg-primary text-primary-foreground",
+                    active && "bg-primary-subtle text-primary ring-2 ring-primary",
+                    !done && !active && "bg-surface-muted text-muted-foreground",
                   )}
                 >
                   {done ? <Icon name="check" className="h-3.5 w-3.5" /> : i + 1}

@@ -27,7 +27,7 @@ function ReportsView() {
         description="회의록·업무·결정·이슈·문서 기록으로 보고서 초안을 만들고, 수정 이력과 함께 DOCX·PDF로 내보냅니다."
         actions={
           <>
-            <Link href="/reports/templates" className="text-sm text-indigo-600 hover:underline dark:text-indigo-400">
+            <Link href="/reports/templates" className="text-sm text-primary hover:underline">
               템플릿 관리
             </Link>
             <Button icon="plus" onClick={() => setCreating(true)}>

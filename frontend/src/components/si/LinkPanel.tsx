@@ -43,16 +43,16 @@ export function LinkPanel({ projectId, type, id, canCreate }: { projectId: strin
       <ul className="space-y-1 text-xs">
         {links.data?.links.map((l, i) => (
           <li key={l.id ?? `d${i}`} className="flex flex-wrap items-center gap-1.5">
-            <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+            <Badge className="bg-surface-muted text-foreground-secondary">
               {l.direction === "out" ? "→" : "←"} {l.relation_label}
             </Badge>
             <span className="muted">{l.other.type_label}</span>
             <span className="min-w-0 flex-1 truncate">{l.other.label}</span>
-            <span className={cx("text-[11px]", l.approval_status === "PROPOSED" ? "text-amber-600" : "muted")}>
+            <span className={cx("text-caption", l.approval_status === "PROPOSED" ? "text-warning-text" : "muted")}>
               {l.approval_status === "PROPOSED" ? "제안" : ORIGIN_LABEL[l.origin]}
             </span>
             {l.editable && l.id && (
-              <button type="button" className="muted hover:text-red-600" aria-label={`${l.other.label} 연결 삭제`} disabled={busy} onClick={() => void act(() => deleteLink(l.id!))}>
+              <button type="button" className="muted hover:text-danger-text" aria-label={`${l.other.label} 연결 삭제`} disabled={busy} onClick={() => void act(() => deleteLink(l.id!))}>
                 ✕
               </button>
             )}

@@ -1,6 +1,9 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
+import { MessageSquareText } from "lucide-react";
+import { useCurrentProject } from "@/components/layout/ProjectContext";
+import { EmptyState } from "@/components/ui";
 import { Suspense, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Icon } from "@/components/common/Icon";
 import { Alert, Badge, Button, ConfirmDialog, Loading, PageHeader, Spinner, cx } from "@/components/common/ui";
@@ -32,13 +35,13 @@ function Answer({ m }: { m: ChatMessage }) {
     <div>
       <div className="mb-2 flex flex-wrap items-center gap-1.5 text-xs">
         {m.mode === "AI" && (m.intent === "GENERAL" && !m.sources?.some((s) => s.cited) ? (
-          <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">일반 질문 · 업무 기록 없음</Badge>
+          <Badge className="bg-surface-muted text-foreground-secondary">일반 질문 · 업무 기록 없음</Badge>
         ) : (
-          <Badge className="bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">업무 기록 기반 AI 답변</Badge>
+          <Badge className="bg-primary-subtle text-primary">업무 기록 기반 AI 답변</Badge>
         ))}
-        {m.mode === "RECORDS" && <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">찾은 기록만 표시</Badge>}
-        {m.mode === "RULE" && <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">안내</Badge>}
-        {m.insufficient && <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">근거 부족</Badge>}
+        {m.mode === "RECORDS" && <Badge className="bg-surface-muted text-foreground-secondary">찾은 기록만 표시</Badge>}
+        {m.mode === "RULE" && <Badge className="bg-surface-muted text-foreground-secondary">안내</Badge>}
+        {m.insufficient && <Badge className="bg-warning-subtle text-warning-text">근거 부족</Badge>}
         {projects.length > 0 && (
           <span className="muted">
             범위: {m.scope?.how === "ALL" ? `전체 프로젝트 (${projects.length})` : projects.map((p) => p.name).join(", ")}
@@ -49,7 +52,7 @@ function Answer({ m }: { m: ChatMessage }) {
       </div>
       <AnswerText text={m.content} onRef={showRef} />
       {m.general_knowledge && (
-        <div className="mt-3 rounded-lg border border-dashed border-slate-300 bg-slate-50 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900">
+        <div className="mt-3 rounded-lg border border-dashed border-border-strong bg-surface-muted px-3 py-2 text-sm">
           <p className="muted mb-1 text-xs font-medium">일반 지식 — 사용자 업무 기록이 아닌 AI 모델의 일반적인 설명입니다. 사실 여부를 확인하세요.</p>
           <p className="break-words whitespace-pre-wrap">{m.general_knowledge}</p>
         </div>
@@ -57,7 +60,7 @@ function Answer({ m }: { m: ChatMessage }) {
       {!!m.notes?.length && (
         <ul className="mt-3 space-y-1">
           {m.notes.map((n, i) => (
-            <li key={i} className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
+            <li key={i} className="rounded bg-warning-subtle px-2 py-1 text-xs text-warning-text">
               {n}
             </li>
           ))}
@@ -65,7 +68,7 @@ function Answer({ m }: { m: ChatMessage }) {
       )}
       {!!m.sources?.length && <Sources sources={m.sources} content={m.content} focus={focus} />}
       {m.mode === "AI" && m.llm_model && (
-        <p className="muted mt-2 text-[11px]">
+        <p className="muted mt-2 text-caption">
           로컬 모델 {m.llm_model}
           {m.seconds != null && ` · ${m.seconds}초`}
         </p>
@@ -123,7 +126,7 @@ function Conversation({ id, onTitle }: { id: string; onTitle: () => void }) {
     <div className="flex min-h-[60vh] flex-col">
       <div className="mb-3 flex flex-wrap items-center gap-2 text-xs">
         <span className="muted">범위:</span>
-        <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">{data.project_name ?? "질문마다 자동 (전체 프로젝트)"}</Badge>
+        <Badge className="bg-surface-muted text-foreground-secondary">{data.project_name ?? "질문마다 자동 (전체 프로젝트)"}</Badge>
       </div>
       <div className="flex-1 space-y-4">
         {data.messages.length === 0 && (
@@ -131,7 +134,7 @@ function Conversation({ id, onTitle }: { id: string; onTitle: () => void }) {
             <p className="muted text-sm">회의록·업무·결정·이슈·업무 문서에서 찾아 근거 번호와 함께 답합니다. 기록에 없는 내용은 &lsquo;확인 불가&rsquo;로 답합니다.</p>
             <div className="flex flex-wrap gap-2">
               {EXAMPLE_QUESTIONS.map((q) => (
-                <button key={q} type="button" onClick={() => void send(q)} className="rounded-full border border-slate-300 px-3 py-1 text-xs hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">
+                <button key={q} type="button" onClick={() => void send(q)} className="rounded-full border border-border-strong px-3 py-1 text-xs hover:bg-surface-muted">
                   {q}
                 </button>
               ))}
@@ -141,7 +144,7 @@ function Conversation({ id, onTitle }: { id: string; onTitle: () => void }) {
         {data.messages.map((m) =>
           m.role === "user" ? (
             <div key={m.id} className="flex justify-end">
-              <p className="max-w-[85%] rounded-2xl rounded-br-sm bg-indigo-600 px-3.5 py-2 text-sm break-words whitespace-pre-wrap text-white">{m.content}</p>
+              <p className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm break-words whitespace-pre-wrap text-white">{m.content}</p>
             </div>
           ) : (
             <div key={m.id} className="card max-w-full px-4 py-3">
@@ -151,7 +154,7 @@ function Conversation({ id, onTitle }: { id: string; onTitle: () => void }) {
         )}
         <div ref={end} />
       </div>
-      <form onSubmit={submit} className="sticky bottom-0 mt-4 bg-[var(--background,transparent)] pt-2">
+      <form onSubmit={submit} className="sticky bottom-0 mt-4 bg-surface pt-2">
         {sendError && <Alert title="질문을 보내지 못했습니다.">{sendError}</Alert>}
         <div className="flex items-end gap-2">
           <textarea
@@ -169,14 +172,18 @@ function Conversation({ id, onTitle }: { id: string; onTitle: () => void }) {
             질문
           </Button>
         </div>
-        <p className="muted mt-1 text-[11px]">AI는 메일 발송·상태 변경·삭제를 하지 않습니다. 답변은 기록과 대조해 확인하세요.</p>
+        <p className="mt-1 text-caption text-muted-foreground">AI는 메일 발송·상태 변경·삭제를 하지 않습니다. 답변은 기록과 대조해 확인하세요.</p>
       </form>
     </div>
   );
 }
 
 function NewChat({ onCreated }: { onCreated: (s: ChatSession) => void }) {
-  const [project, setProject] = useState("");
+  // PHASE 6: starts with the project chosen in the sidebar (the user can still pick "전체")
+  const { current: currentProject } = useCurrentProject();
+  const [chosen, setChosen] = useState<string | null>(null); // null = follow the sidebar project
+  const project = chosen ?? currentProject?.id ?? "";
+  const setProject = (v: string) => setChosen(v);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const create = async () => {
@@ -184,7 +191,7 @@ function NewChat({ onCreated }: { onCreated: (s: ChatSession) => void }) {
     setError(null);
     try {
       onCreated(await createChatSession({ project_id: project || null }));
-      setProject("");
+      setChosen(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -197,8 +204,8 @@ function NewChat({ onCreated }: { onCreated: (s: ChatSession) => void }) {
       <Button className="w-full" icon="plus" onClick={create} loading={busy}>
         새 대화
       </Button>
-      {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
-      <p className="muted text-[11px]">프로젝트를 고르면 그 대화는 해당 프로젝트 기록만 봅니다.</p>
+      {error && <p className="text-xs text-danger-text">{error}</p>}
+      <p className="text-caption text-muted-foreground">프로젝트를 고르면 그 대화는 해당 프로젝트 기록만 봅니다.</p>
     </div>
   );
 }
@@ -228,8 +235,8 @@ function AssistantView() {
   return (
     <>
       <PageHeader title="AI 어시스턴트" description="내 프로젝트의 회의·업무·결정·이슈·문서를 근거로 답합니다. 일반 지식은 따로 표시합니다. 모든 처리는 이 Mac의 로컬 AI로 합니다." />
-      <div className="grid gap-5 lg:grid-cols-[17rem_1fr]">
-        <aside className="card space-y-4 p-4">
+      <div className="grid items-start gap-5 lg:grid-cols-[17rem_1fr]">
+        <aside className="card space-y-4 p-4 lg:sticky lg:top-16">
           <NewChat
             onCreated={(s) => {
               if (sessions) setData([s, ...sessions]);
@@ -238,7 +245,7 @@ function AssistantView() {
           />
           <div>
             <h2 className="muted mb-1.5 text-xs font-semibold">대화 목록</h2>
-            {error && <p className="text-xs text-red-600">{error.message}</p>}
+            {error && <p className="text-xs text-danger-text">{error.message}</p>}
             {!sessions && !error && <Loading />}
             {sessions && sessions.length === 0 && <p className="muted text-xs">아직 대화가 없습니다.</p>}
             <ul className="max-h-[50vh] space-y-0.5 overflow-y-auto">
@@ -249,15 +256,15 @@ function AssistantView() {
                     onClick={() => setCurrent(s.id)}
                     className={cx(
                       "min-w-0 flex-1 rounded-lg px-2.5 py-1.5 text-left text-sm",
-                      s.id === active ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" : "hover:bg-slate-100 dark:hover:bg-slate-800",
+                      s.id === active ? "bg-primary-subtle text-primary" : "hover:bg-surface-muted",
                     )}
                   >
                     <span className="block truncate">{s.title}</span>
-                    <span className="muted block truncate text-[11px]">
+                    <span className="block truncate text-caption text-muted-foreground">
                       {s.project_name ?? "전체"} · {formatDateTime(s.updated_at)}
                     </span>
                   </button>
-                  <button type="button" onClick={() => setConfirm(s)} className="rounded p-1 text-slate-400 hover:text-red-600" aria-label={`${s.title} 대화 삭제`} title="대화 삭제">
+                  <button type="button" onClick={() => setConfirm(s)} className="rounded p-1 text-muted-foreground hover:text-danger-text" aria-label={`${s.title} 대화 삭제`} title="대화 삭제">
                     <Icon name="trash" className="h-3.5 w-3.5" />
                   </button>
                 </li>
@@ -265,11 +272,16 @@ function AssistantView() {
             </ul>
           </div>
         </aside>
-        <section className="card min-w-0 p-4 sm:p-5">
+        <section className="card flex min-h-[calc(100dvh-11rem)] min-w-0 flex-col p-4 sm:p-5">
           {active ? (
             <Conversation key={active} id={active} onTitle={reload} />
           ) : (
-            <p className="muted py-10 text-center text-sm">왼쪽에서 새 대화를 시작하세요.</p>
+            <EmptyState
+              icon={MessageSquareText}
+              className="my-auto"
+              title="대화를 시작하세요"
+              description="왼쪽에서 범위(프로젝트 또는 전체)를 고르고 새 대화를 만드세요. 답변의 문장마다 근거 기록이 붙습니다."
+            />
           )}
         </section>
       </div>

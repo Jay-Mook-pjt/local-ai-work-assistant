@@ -23,7 +23,7 @@ export function StatusBadge({ status, label }: { status: ReqStatus; label?: stri
 
 export function Sec({ title, children, hint }: { title: string; children: ReactNode; hint?: string }) {
   return (
-    <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+    <div className="space-y-2 border-t border-border pt-3">
       <div>
         <h4 className="text-sm font-semibold">{title}</h4>
         {hint && <p className="muted text-xs">{hint}</p>}
@@ -74,7 +74,7 @@ export function Moves({ moves, busy, onMove }: { moves: Move[]; busy: boolean; o
         ))}
       </div>
       {pending && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60">
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-surface-muted p-2">
           <input className="field min-w-48 flex-1 py-1 text-xs" placeholder={`'${pending.label}' 사유 (필수)`} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} aria-label="사유" />
           <Button className="px-2.5 py-1 text-xs" disabled={!note.trim() || busy} onClick={() => (onMove(pending.to, note.trim()), setPending(null))}>
             {pending.label}
@@ -176,7 +176,7 @@ function RequirementDialog({ projectId, id, members, canCreate, onClose, onSaved
       footer={
         <>
           {d?.can.delete && (
-            <Button variant="ghost" className="mr-auto text-red-600" disabled={busy} onClick={() => void act(() => deleteRequirement(d.id), undefined, true)}>
+            <Button variant="ghost" className="mr-auto text-danger-text" disabled={busy} onClick={() => void act(() => deleteRequirement(d.id), undefined, true)}>
               삭제
             </Button>
           )}
@@ -260,7 +260,7 @@ function RequirementDialog({ projectId, id, members, canCreate, onClose, onSaved
             )}
           </div>
           {needsReason && (
-            <label className="block rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs dark:border-amber-500/40 dark:bg-amber-500/10">
+            <label className="block rounded-lg border border-warning/30 bg-warning-subtle p-3 text-xs">
               <span className="mb-1 block font-medium">승인된 내용을 바꿉니다 — v{(d?.current_version ?? 0) + 1}로 저장되고 다시 검토·승인을 받아야 합니다. 변경 사유 (필수)</span>
               <input className="field py-1.5 text-sm" maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} />
             </label>
@@ -279,7 +279,7 @@ function RequirementDialog({ projectId, id, members, canCreate, onClose, onSaved
               )}
               <Moves moves={d.transitions} busy={busy} onMove={(to, note) => void act(() => moveRequirement(d.id, to, note), "상태를 바꿨습니다.")} />
               {d.pending_approval ? (
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs dark:border-amber-500/40 dark:bg-amber-500/10">
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/30 bg-warning-subtle px-3 py-2 text-xs">
                   <span>
                     승인 대기 · {d.pending_approval.requested_by} 요청 · {formatDateTime(d.pending_approval.created_at)}
                   </span>
@@ -400,7 +400,7 @@ export function RequirementTable({ rows, onOpen, projectName }: { rows: Requirem
     <div className="overflow-x-auto">
       <table className="w-full min-w-[44rem] text-sm">
         <thead>
-          <tr className="muted border-b border-slate-200 text-left text-xs whitespace-nowrap dark:border-slate-700">
+          <tr className="muted border-b border-border text-left text-xs whitespace-nowrap">
             {projectName && <th className="py-1.5 pr-2 font-medium">프로젝트</th>}
             <th className="py-1.5 pr-2 font-medium">ID</th>
             <th className="py-1.5 pr-2 font-medium">제목</th>
@@ -413,16 +413,16 @@ export function RequirementTable({ rows, onOpen, projectName }: { rows: Requirem
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.id} className="border-b border-slate-100 dark:border-slate-800">
+            <tr key={r.id} className="border-b border-border">
               {projectName && <td className="py-1.5 pr-2 text-xs">{projectName(r.project_id)}</td>}
               <td className="py-1.5 pr-2 font-mono text-xs whitespace-nowrap">{r.req_code}</td>
               <td className="py-1.5 pr-2">
-                <button type="button" className="text-left hover:text-indigo-600 dark:hover:text-indigo-400" onClick={() => onOpen(r.id)}>
+                <button type="button" className="text-left hover:text-primary" onClick={() => onOpen(r.id)}>
                   {r.title}
                 </button>
               </td>
               <td className="py-1.5 pr-2 text-xs whitespace-nowrap">{r.category_label}</td>
-              <td className={cx("py-1.5 pr-2 text-xs whitespace-nowrap", r.priority === "HIGH" && "font-semibold text-red-700 dark:text-red-400")}>{PRIORITY_LABEL[r.priority]}</td>
+              <td className={cx("py-1.5 pr-2 text-xs whitespace-nowrap", r.priority === "HIGH" && "font-semibold text-danger-text")}>{PRIORITY_LABEL[r.priority]}</td>
               <td className="py-1.5 pr-2 text-xs whitespace-nowrap">{r.owner ?? <span className="muted">-</span>}</td>
               <td className="py-1.5 pr-2 text-xs">v{r.current_version}</td>
               <td className="py-1.5">

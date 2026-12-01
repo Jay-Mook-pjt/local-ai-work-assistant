@@ -3,38 +3,50 @@
 import Link from "next/link";
 import { Suspense, useDeferredValue, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Icon } from "@/components/common/Icon";
-import { Alert, Badge, Button, Card, EmptyState, Loading, MaybeUnknown, PageHeader, cx } from "@/components/common/ui";
+import { Loading, MaybeUnknown } from "@/components/common/ui";
 import { ProjectFilter } from "@/components/project/ProjectFilter";
+import {
+  Badge,
+  Button,
+  Callout,
+  Checkbox,
+  DataTable,
+  FormField,
+  Input,
+  NativeSelect,
+  PageHeader,
+  SearchBar,
+  Sheet,
+  StatusBadge,
+  cn,
+  notify,
+  type ColumnDef,
+  type Tone,
+} from "@/components/ui";
 import { useAsync } from "@/hooks/useAsync";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { DISPLAY_STATUS_LABEL, HISTORY_FIELD_LABEL, HISTORY_SOURCE_LABEL, MENTION_KIND_LABEL, PRIORITY_LABEL, historyValue } from "@/lib/task";
 import { listAssignees, listTasks, taskHistory, taskTimeline, updateTask } from "@/services/tasks";
 import { DISPLAY_STATUSES, PRIORITIES, type DisplayStatus, type Priority, type Task, type TaskFilters, type TaskUpdate } from "@/types/task";
 
-const STATUS_TONE: Record<DisplayStatus, string> = {
-  TODO: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
-  IN_PROGRESS: "bg-indigo-100 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300",
-  BLOCKED: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  COMPLETED: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
-  CANCELLED: "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300",
-};
+// PHASE 5: a read-only table; a row opens the side sheet where the task is edited (same API, PUT /api/tasks/{id}).
+const STATUS_TONE: Record<DisplayStatus, Tone> = { TODO: "neutral", IN_PROGRESS: "info", BLOCKED: "warning", COMPLETED: "success", CANCELLED: "outline" };
 
 function History({ id }: { id: string }) {
   const { data, error } = useAsync(() => taskHistory(id), [id]);
-  if (error) return <p className="text-xs text-red-600">{error.message}</p>;
+  if (error) return <p className="text-caption text-danger-text">{error.message}</p>;
   if (!data) return <Loading label="이력 불러오는 중…" />;
-  if (!data.length) return <p className="muted text-xs">변경 이력이 없습니다.</p>;
+  if (!data.length) return <p className="text-caption text-muted-foreground">변경 이력이 없습니다.</p>;
   return (
-    <ul className="space-y-1 text-xs">
+    <ul className="space-y-1.5 text-caption">
       {data.map((h) => (
         <li key={h.id}>
-          <span className="muted tabular-nums">{formatDateTime(h.created_at)}</span> · {HISTORY_FIELD_LABEL[h.field] ?? h.field}{" "}
+          <span className="tabular text-muted-foreground">{formatDateTime(h.created_at)}</span> · {HISTORY_FIELD_LABEL[h.field] ?? h.field}{" "}
           <span className="line-through opacity-70">{historyValue(h.field, h.old_value)}</span> → <b>{historyValue(h.field, h.new_value)}</b>{" "}
-          <span className="muted">
+          <span className="text-muted-foreground">
             ({h.changed_by}, {HISTORY_SOURCE_LABEL[h.source] ?? h.source})
           </span>
-          {h.evidence && <p className="muted pl-4">근거: {h.evidence}</p>}
+          {h.evidence && <p className="pl-4 text-muted-foreground">근거: {h.evidence}</p>}
         </li>
       ))}
     </ul>
@@ -44,21 +56,21 @@ function History({ id }: { id: string }) {
 /** PI-4: the same work across meetings — linked tasks and where it was talked about (records only). */
 function Timeline({ id }: { id: string }) {
   const { data, error } = useAsync(() => taskTimeline(id), [id]);
-  if (error) return <p className="text-xs text-red-600">{error.message}</p>;
+  if (error) return <p className="text-caption text-danger-text">{error.message}</p>;
   if (!data) return <Loading label="회의별 흐름 불러오는 중…" />;
-  if (data.chain.length <= 1 && data.mentions.length <= 1) return <p className="muted text-xs">다른 회의에서 이어서 언급된 기록이 없습니다.</p>;
+  if (data.chain.length <= 1 && data.mentions.length <= 1) return <p className="text-caption text-muted-foreground">다른 회의에서 이어서 언급된 기록이 없습니다.</p>;
   return (
-    <div className="space-y-2 text-xs">
-      <p className="muted">
+    <div className="space-y-2 text-caption">
+      <p className="text-muted-foreground">
         {data.meetings_mentioned}개 회의에서 언급{data.completed ? " · 완료 보고 있음" : ""}
       </p>
-      <ol className="space-y-1.5 border-l border-slate-200 pl-3 dark:border-slate-700">
+      <ol className="space-y-1.5 border-l border-border pl-3">
         {data.chain.map((c) => (
-          <li key={c.id} className={cx(c.current && "font-medium")}>
-            <Link href={`/meetings/${c.meeting_id}`} className="hover:text-indigo-600">
-              <span className="tabular-nums">{formatDate(c.meeting_date)}</span> {c.meeting_title}
+          <li key={c.id} className={cn(c.current && "font-medium")}>
+            <Link href={`/meetings/${c.meeting_id}`} className="hover:text-primary">
+              <span className="tabular">{formatDate(c.meeting_date)}</span> {c.meeting_title}
             </Link>
-            <span className="muted">
+            <span className="text-muted-foreground">
               {" "}
               · 담당 {c.assignee} · 기한 {c.deadline}
               {c.due_date ? ` (마감일 ${c.due_date})` : ""}
@@ -69,13 +81,13 @@ function Timeline({ id }: { id: string }) {
       </ol>
       {data.mentions.length > 0 && (
         <details>
-          <summary className="cursor-pointer text-indigo-600 dark:text-indigo-400">회의 언급 {data.mentions.length}건</summary>
+          <summary className="cursor-pointer text-primary">회의 언급 {data.mentions.length}건</summary>
           <ul className="mt-1 space-y-1">
             {data.mentions.map((m, i) => (
               <li key={i}>
-                <span className="muted tabular-nums">{m.meeting_date ? formatDate(m.meeting_date) : "-"}</span> {MENTION_KIND_LABEL[m.kind] ?? m.kind}
+                <span className="tabular text-muted-foreground">{m.meeting_date ? formatDate(m.meeting_date) : "-"}</span> {MENTION_KIND_LABEL[m.kind] ?? m.kind}
                 {m.status_text ? ` · ${m.status_text}` : ""}
-                {m.evidence && <p className="muted pl-4">“{m.evidence}”</p>}
+                {m.evidence && <p className="pl-4 text-muted-foreground">“{m.evidence}”</p>}
               </li>
             ))}
           </ul>
@@ -85,185 +97,210 @@ function Timeline({ id }: { id: string }) {
   );
 }
 
-function TaskRow({ t, onSaved }: { t: Task; onSaved: (t: Task) => void }) {
-  const [open, setOpen] = useState(false);
+/** Badges under a task title: overdue, needs a check, possible duplicate, continued, repeated (records only). */
+function TaskFlags({ t }: { t: Task }) {
+  const flags = [
+    t.is_overdue && <Badge key="o" tone="danger" dot>지연</Badge>,
+    t.status === "UNKNOWN" && <Badge key="u" tone="warning">확인 필요</Badge>,
+    t.possible_duplicates.length > 0 && <Badge key="d" tone="warning">중복 가능 {t.possible_duplicates.length}</Badge>,
+    t.related_action_item_id && <Badge key="r" tone="primary">이전 업무 이어서</Badge>,
+    t.repeated_meetings ? <Badge key="m" tone="warning">{t.repeated_meetings}회 회의에서 미완료</Badge> : null,
+  ].filter(Boolean);
+  return flags.length ? <div className="mt-1 flex flex-wrap gap-1">{flags}</div> : null;
+}
+
+/** Side sheet: every field is saved on change, exactly as the inline controls did before (one PUT per change). */
+function TaskSheet({ t, onClose, onSaved }: { t: Task | null; onClose: () => void; onSaved: (t: Task) => void }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [assignee, setAssignee] = useState(t.assignee);
-  const [reason, setReason] = useState(t.blocked_reason ?? "");
   const [rev, setRev] = useState(0); // reload history after a change
-  const save = async (body: TaskUpdate) => {
+  const [assignee, setAssignee] = useState("");
+  const [reason, setReason] = useState("");
+  const [shown, setShown] = useState<string | null>(null);
+  if (t && shown !== t.id) {
+    setShown(t.id);
+    setAssignee(t.assignee);
+    setReason(t.blocked_reason ?? "");
+  }
+  const save = async (body: TaskUpdate, what: string) => {
+    if (!t) return;
     setBusy(true);
-    setError(null);
     try {
       onSaved(await updateTask(t.id, body));
       setRev((r) => r + 1);
+      notify.success(`${what}을(를) 저장했습니다`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      notify.error(`${what}을(를) 저장하지 못했습니다`, e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
   };
   return (
-    <>
-      <tr className={cx("align-top", t.is_overdue && "bg-red-50/50 dark:bg-red-500/5")}>
-        <td className="py-2.5 pr-3 pl-5">
-          <p className="font-medium">{t.task}</p>
-          <p className="muted mt-0.5 text-xs">
-            {t.project && <span className="mr-1 font-mono">{t.project.project_code}</span>}
-            <Link href={`/meetings/${t.meeting_id}`} className="hover:text-indigo-600">
-              {formatDate(t.meeting_date)} {t.meeting_title}
-            </Link>
-          </p>
-          <div className="mt-1 flex flex-wrap gap-1">
-            {t.is_overdue && <Badge className="bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300">지연</Badge>}
-            {t.status === "UNKNOWN" && <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">확인 필요</Badge>}
-            {t.possible_duplicates.length > 0 && (
-              <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">중복 가능 {t.possible_duplicates.length}</Badge>
+    <Sheet open={!!t} onClose={onClose} title={t?.task ?? ""} description={t ? `${formatDate(t.meeting_date)} ${t.meeting_title}${t.project ? ` · ${t.project.project_code}` : ""}` : undefined} width="lg">
+      {t && (
+        <div className="space-y-5">
+          <TaskFlags t={t} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField id="ts-status" label="상태">
+              <NativeSelect id="ts-status" value={t.display_status} disabled={busy} onChange={(e) => void save({ status: e.target.value as DisplayStatus }, "상태")}>
+                {DISPLAY_STATUSES.map((s) => (
+                  <option key={s} value={s}>
+                    {DISPLAY_STATUS_LABEL[s]}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <FormField id="ts-priority" label="우선순위">
+              <NativeSelect
+                id="ts-priority"
+                value={t.priority ?? ""}
+                disabled={busy}
+                onChange={(e) => void save(e.target.value ? { priority: e.target.value as Priority } : { clear: ["priority"] }, "우선순위")}
+              >
+                <option value="">-</option>
+                {PRIORITIES.map((p) => (
+                  <option key={p} value={p}>
+                    {PRIORITY_LABEL[p]}
+                  </option>
+                ))}
+              </NativeSelect>
+            </FormField>
+            <FormField id="ts-due" label="마감일" hint={<>회의 발언: <MaybeUnknown value={t.deadline} /></>}>
+              <Input
+                id="ts-due"
+                type="date"
+                value={t.due_date ?? ""}
+                disabled={busy}
+                onChange={(e) => void save(e.target.value ? { due_date: e.target.value } : { clear: ["due_date"] }, "마감일")}
+              />
+            </FormField>
+            <FormField id="ts-start" label="시작일">
+              <Input
+                id="ts-start"
+                type="date"
+                value={t.start_date ?? ""}
+                max={t.due_date ?? undefined}
+                disabled={busy}
+                onChange={(e) => void save(e.target.value ? { start_date: e.target.value } : { clear: ["start_date"] }, "시작일")}
+              />
+            </FormField>
+            <FormField id="ts-assignee" label="담당자" className="sm:col-span-2">
+              <div className="flex gap-2">
+                <Input id="ts-assignee" value={assignee} maxLength={200} onChange={(e) => setAssignee(e.target.value)} />
+                <Button disabled={busy || !assignee.trim() || assignee === t.assignee} onClick={() => void save({ assignee }, "담당자")}>
+                  저장
+                </Button>
+              </div>
+            </FormField>
+            {t.display_status === "BLOCKED" && (
+              <FormField id="ts-reason" label="보류 사유" className="sm:col-span-2">
+                <div className="flex gap-2">
+                  <Input id="ts-reason" value={reason} maxLength={2000} onChange={(e) => setReason(e.target.value)} />
+                  <Button disabled={busy || reason === (t.blocked_reason ?? "")} onClick={() => void save(reason ? { blocked_reason: reason } : { clear: ["blocked_reason"] }, "보류 사유")}>
+                    저장
+                  </Button>
+                </div>
+              </FormField>
             )}
-            {t.related_action_item_id && <Badge className="bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300">이전 업무 이어서</Badge>}
-            {t.repeated_meetings ? (
-              <Badge className="bg-orange-100 text-orange-800 dark:bg-orange-500/15 dark:text-orange-300">{t.repeated_meetings}회 회의에서 미완료</Badge>
-            ) : null}
           </div>
-        </td>
-        <td className="py-2.5 pr-3 whitespace-nowrap">
-          <MaybeUnknown value={t.assignee} />
-        </td>
-        <td className="py-2.5 pr-3">
-          <input
-            type="date"
-            className="field w-36 py-1 text-xs"
-            value={t.due_date ?? ""}
-            disabled={busy}
-            onChange={(e) => void save(e.target.value ? { due_date: e.target.value } : { clear: ["due_date"] })}
-            aria-label={`${t.task} 마감일`}
-          />
-          <p className="muted mt-0.5 text-xs" title="회의에서 말한 기한">
-            발언: <MaybeUnknown value={t.deadline} />
-          </p>
-        </td>
-        <td className="py-2.5 pr-3">
-          <select
-            className="field w-24 py-1 text-xs"
-            value={t.priority ?? ""}
-            disabled={busy}
-            onChange={(e) => void save(e.target.value ? { priority: e.target.value as Priority } : { clear: ["priority"] })}
-            aria-label={`${t.task} 우선순위`}
-          >
-            <option value="">-</option>
-            {PRIORITIES.map((p) => (
-              <option key={p} value={p}>
-                {PRIORITY_LABEL[p]}
-              </option>
-            ))}
-          </select>
-        </td>
-        <td className="py-2.5 pr-3">
-          <select
-            className={cx("field w-28 py-1 text-xs", STATUS_TONE[t.display_status])}
-            value={t.display_status}
-            disabled={busy}
-            onChange={(e) => void save({ status: e.target.value as DisplayStatus })}
-            aria-label={`${t.task} 상태`}
-          >
-            {DISPLAY_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {DISPLAY_STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
-        </td>
-        <td className="py-2.5 pr-5 text-right">
-          <Button variant="ghost" className="px-2 py-1 text-xs" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-            {open ? "접기" : "상세"}
-          </Button>
-        </td>
-      </tr>
-      {(open || error) && (
-        <tr>
-          <td colSpan={6} className="bg-slate-50 px-5 py-3 dark:bg-slate-800/40">
-            {error && (
-              <div className="mb-2">
-                <Alert title={error} />
-              </div>
-            )}
-            {open && (
-              <div className="grid gap-4 text-sm lg:grid-cols-2">
-                <div className="space-y-2">
-                  {t.evidence && (
-                    <p className="muted text-xs">
-                      근거 발언: &ldquo;{t.evidence}&rdquo;{" "}
-                      {t.timestamp !== "미확인" && (
-                        <Link href={`/meetings/${t.meeting_id}?tab=transcript`} className="font-mono text-indigo-600">
-                          {t.timestamp}
-                        </Link>
-                      )}
-                    </p>
-                  )}
-                  <label className="block text-xs">
-                    담당자
-                    <div className="mt-1 flex gap-2">
-                      <input className="field py-1 text-xs" value={assignee} maxLength={200} onChange={(e) => setAssignee(e.target.value)} />
-                      <Button variant="secondary" className="px-2 py-1 text-xs" disabled={busy || !assignee.trim() || assignee === t.assignee} onClick={() => void save({ assignee })}>
-                        저장
-                      </Button>
-                    </div>
-                  </label>
-                  <label className="block text-xs">
-                    시작일
-                    <input
-                      type="date"
-                      className="field mt-1 w-40 py-1 text-xs"
-                      value={t.start_date ?? ""}
-                      max={t.due_date ?? undefined}
-                      onChange={(e) => void save(e.target.value ? { start_date: e.target.value } : { clear: ["start_date"] })}
-                    />
-                  </label>
-                  {t.display_status === "BLOCKED" && (
-                    <label className="block text-xs">
-                      보류 사유
-                      <div className="mt-1 flex gap-2">
-                        <input className="field py-1 text-xs" value={reason} maxLength={2000} onChange={(e) => setReason(e.target.value)} />
-                        <Button variant="secondary" className="px-2 py-1 text-xs" disabled={busy || reason === (t.blocked_reason ?? "")} onClick={() => void save(reason ? { blocked_reason: reason } : { clear: ["blocked_reason"] })}>
-                          저장
-                        </Button>
-                      </div>
-                    </label>
-                  )}
-                  {t.possible_duplicates.length > 0 && (
-                    <div className="text-xs text-amber-700 dark:text-amber-400">
-                      같은 일로 보이는 미완료 업무:
-                      <ul className="list-disc pl-5">
-                        {t.possible_duplicates.map((d) => (
-                          <li key={d.id}>
-                            {d.task} —{" "}
-                            <Link href={`/meetings/${d.meeting_id}`} className="underline">
-                              {formatDate(d.meeting_date)} {d.meeting_title}
-                            </Link>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </div>
-                <div>
-                  <p className="mb-1 text-xs font-semibold">변경 이력</p>
-                  <History key={rev} id={t.id} />
-                  <p className="mt-4 mb-1 text-xs font-semibold">회의별 흐름</p>
-                  <Timeline key={`tl-${rev}`} id={t.id} />
-                </div>
-              </div>
-            )}
-          </td>
-        </tr>
+
+          {t.evidence && (
+            <div>
+              <p className="mb-1.5 text-small font-medium">근거 발언</p>
+              <p className="rounded-sm bg-surface-muted px-3 py-2 text-small text-foreground-secondary">
+                &ldquo;{t.evidence}&rdquo;{" "}
+                {t.timestamp !== "미확인" && (
+                  <Link href={`/meetings/${t.meeting_id}?tab=transcript`} className="font-mono text-primary">
+                    {t.timestamp}
+                  </Link>
+                )}
+              </p>
+            </div>
+          )}
+
+          {t.possible_duplicates.length > 0 && (
+            <Callout tone="warning" title="같은 일로 보이는 미완료 업무">
+              <ul className="list-disc pl-5">
+                {t.possible_duplicates.map((d) => (
+                  <li key={d.id}>
+                    {d.task} —{" "}
+                    <Link href={`/meetings/${d.meeting_id}`} className="underline">
+                      {formatDate(d.meeting_date)} {d.meeting_title}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Callout>
+          )}
+
+          <div>
+            <p className="mb-1.5 text-small font-medium">변경 이력</p>
+            <History key={rev} id={t.id} />
+          </div>
+          <div>
+            <p className="mb-1.5 text-small font-medium">회의별 흐름</p>
+            <Timeline key={`tl-${rev}`} id={t.id} />
+          </div>
+        </div>
       )}
-    </>
+    </Sheet>
   );
 }
 
+const columns: ColumnDef<Task, unknown>[] = [
+  {
+    id: "task",
+    header: "업무",
+    accessorFn: (t) => t.task,
+    cell: (c) => {
+      const t = c.row.original;
+      return (
+        <div className="min-w-0 py-2 whitespace-normal">
+          <p className="font-medium">{t.task}</p>
+          <p className="mt-0.5 text-caption text-muted-foreground">
+            {t.project && <span className="mr-1 font-mono">{t.project.project_code}</span>}
+            {formatDate(t.meeting_date)} {t.meeting_title}
+          </p>
+          <TaskFlags t={t} />
+        </div>
+      );
+    },
+  },
+  { id: "assignee", header: "담당자", accessorFn: (t) => t.assignee, meta: { width: "120px" }, cell: (c) => <span className="whitespace-nowrap"><MaybeUnknown value={c.row.original.assignee} /></span> },
+  {
+    id: "due",
+    header: "마감일",
+    accessorFn: (t) => t.due_date ?? "9999",
+    meta: { width: "140px", headerTitle: "마감일은 사용자가 정한 날짜, ‘발언’은 회의에서 말한 기한" },
+    cell: (c) => {
+      const t = c.row.original;
+      return (
+        <div className="whitespace-nowrap">
+          {t.due_date ? <span className={cn("tabular", t.is_overdue && "font-medium text-danger-text")}>{formatDate(t.due_date)}</span> : <span className="text-muted-foreground">–</span>}
+          <p className="text-caption text-muted-foreground">
+            발언 <MaybeUnknown value={t.deadline} />
+          </p>
+        </div>
+      );
+    },
+  },
+  {
+    id: "priority",
+    header: "우선순위",
+    accessorFn: (t) => (t.priority ? PRIORITIES.indexOf(t.priority) : 99),
+    meta: { width: "88px" },
+    cell: (c) => (c.row.original.priority ? PRIORITY_LABEL[c.row.original.priority] : <span className="text-muted-foreground">–</span>),
+  },
+  {
+    id: "status",
+    header: "상태",
+    accessorFn: (t) => t.display_status,
+    meta: { width: "96px" },
+    cell: (c) => <StatusBadge status={c.row.original.display_status} label={DISPLAY_STATUS_LABEL[c.row.original.display_status]} tone={STATUS_TONE[c.row.original.display_status]} />,
+  },
+];
+
 function TasksView() {
-  // ?overdue=1 / ?project=<id> (e.g. links from the dashboard) preset the filters
+  // ?overdue=1 / ?project=<id> (e.g. links from the dashboard and the sidebar) preset the filters
   const params = useSearchParams();
   const [f, setF] = useState<TaskFilters>(() => {
     const project = params.get("project");
@@ -271,75 +308,66 @@ function TasksView() {
   });
   const q = useDeferredValue(f.q ?? "");
   const key = JSON.stringify({ ...f, q });
-  const { data, error, loading, setData } = useAsync(() => listTasks({ ...f, q }), [key]);
+  const { data, error, loading, setData, reload } = useAsync(() => listTasks({ ...f, q }), [key]);
   const { data: people } = useAsync(() => listAssignees(f.project || undefined), [f.project]);
+  const [openId, setOpenId] = useState<string | null>(null);
   const set = (patch: Partial<TaskFilters>) => setF((o) => ({ ...o, ...patch }));
   const overdue = data?.filter((t) => t.is_overdue).length ?? 0;
+  const open = data?.find((t) => t.id === openId) ?? null;
   return (
     <>
-      <PageHeader title="업무" description="모든 프로젝트의 후속 업무를 담당자·마감일·상태로 관리합니다. 변경은 이력으로 남습니다." />
-      <Card>
-        <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-[1fr_auto_auto_auto_auto_auto_auto]">
-          <div className="relative sm:col-span-2 xl:col-span-1">
-            <Icon name="search" className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input className="field pl-9" placeholder="업무, 담당자, 회의 제목 검색" value={f.q ?? ""} onChange={(e) => set({ q: e.target.value })} aria-label="업무 검색" />
-          </div>
-          <ProjectFilter value={f.project ?? ""} onChange={(project) => set({ project, assignee: "" })} className="field xl:w-44" />
-          <select className="field xl:w-32" value={f.status} onChange={(e) => set({ status: e.target.value as TaskFilters["status"] })} aria-label="상태">
-            <option value="OPEN">미완료 전체</option>
-            <option value="ALL">모든 상태</option>
-            {DISPLAY_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {DISPLAY_STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
-          <select className="field xl:w-32" value={f.assignee ?? ""} onChange={(e) => set({ assignee: e.target.value })} aria-label="담당자">
-            <option value="">전체 담당자</option>
-            {people?.map((p) => (
-              <option key={p} value={p}>
-                {p}
-              </option>
-            ))}
-          </select>
-          <input type="date" className="field xl:w-36" value={f.due_from ?? ""} onChange={(e) => set({ due_from: e.target.value })} aria-label="마감일 시작" />
-          <input type="date" className="field xl:w-36" value={f.due_to ?? ""} onChange={(e) => set({ due_to: e.target.value })} aria-label="마감일 끝" />
-          <label className="flex items-center gap-2 text-sm whitespace-nowrap">
-            <input type="checkbox" checked={!!f.overdue} onChange={(e) => set({ overdue: e.target.checked })} /> 지연만
-          </label>
-        </div>
-        {error && <Alert title="업무를 불러오지 못했습니다.">{error.message}</Alert>}
-        {loading && !data && <Loading />}
-        {data &&
-          (data.length ? (
-            <>
-              <p className="muted mb-1 text-xs">
-                {data.length}건{overdue > 0 && <span className="ml-2 text-red-600 dark:text-red-400">지연 {overdue}건</span>} · 마감일은 사용자가 정한 날짜, &lsquo;발언&rsquo;은 회의에서 말한 기한입니다.
-              </p>
-              <div className="-mx-5 overflow-x-auto">
-                <table className="w-full min-w-[56rem] text-left text-sm">
-                  <thead className="muted border-b border-slate-200 text-xs dark:border-slate-800">
-                    <tr>
-                      <th className="py-2 pr-3 pl-5 font-medium">업무</th>
-                      <th className="py-2 pr-3 font-medium">담당자</th>
-                      <th className="py-2 pr-3 font-medium">마감일</th>
-                      <th className="py-2 pr-3 font-medium">우선순위</th>
-                      <th className="py-2 pr-3 font-medium">상태</th>
-                      <th className="py-2 pr-5" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                    {data.map((t) => (
-                      <TaskRow key={t.id} t={t} onSaved={(nt) => setData(data.map((x) => (x.id === nt.id ? nt : x)))} />
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          ) : (
-            <EmptyState icon="tasks" title="조건에 맞는 업무가 없습니다." />
-          ))}
-      </Card>
+      <PageHeader title="업무" description="모든 프로젝트의 후속 업무를 담당자·마감일·상태로 관리합니다. 행을 누르면 편집하고, 변경은 이력으로 남습니다." />
+      <DataTable
+        columns={columns}
+        data={data ?? []}
+        getRowId={(t) => t.id}
+        onRowClick={(t) => setOpenId(t.id)}
+        activeRowId={openId}
+        loading={loading && !data}
+        error={error?.message}
+        onRetry={reload}
+        density="comfortable"
+        caption="업무 목록"
+        toolbar={
+          <>
+            <SearchBar value={f.q ?? ""} onValueChange={(v) => set({ q: v })} slashShortcut placeholder="업무, 담당자, 회의 제목" aria-label="업무 검색" />
+            <ProjectFilter value={f.project ?? ""} onChange={(project) => set({ project, assignee: "" })} className="h-8 w-auto max-w-48 rounded-sm border border-border-strong bg-surface px-2 text-body text-foreground" />
+            <NativeSelect className="w-auto" value={f.status} onChange={(e) => set({ status: e.target.value as TaskFilters["status"] })} aria-label="상태">
+              <option value="OPEN">미완료 전체</option>
+              <option value="ALL">모든 상태</option>
+              {DISPLAY_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {DISPLAY_STATUS_LABEL[s]}
+                </option>
+              ))}
+            </NativeSelect>
+            <NativeSelect className="w-auto max-w-40" value={f.assignee ?? ""} onChange={(e) => set({ assignee: e.target.value })} aria-label="담당자">
+              <option value="">전체 담당자</option>
+              {people?.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </NativeSelect>
+            <span className="flex items-center gap-1">
+              <Input type="date" className="w-36" value={f.due_from ?? ""} onChange={(e) => set({ due_from: e.target.value })} aria-label="마감일 시작" />
+              <span className="text-muted-foreground">–</span>
+              <Input type="date" className="w-36" value={f.due_to ?? ""} onChange={(e) => set({ due_to: e.target.value })} aria-label="마감일 끝" />
+            </span>
+            <label className="flex items-center gap-2 text-body whitespace-nowrap">
+              <Checkbox checked={!!f.overdue} onCheckedChange={(v) => set({ overdue: v === true })} aria-label="지연만" />
+              지연만
+            </label>
+            {data && (
+              <span className="tabular text-small text-muted-foreground">
+                {data.length}건{overdue > 0 && <span className="ml-1.5 text-danger-text">지연 {overdue}</span>}
+              </span>
+            )}
+          </>
+        }
+        empty={{ title: "조건에 맞는 업무가 없습니다", description: "필터를 바꿔 보세요." }}
+      />
+      <TaskSheet t={open} onClose={() => setOpenId(null)} onSaved={(nt) => data && setData(data.map((x) => (x.id === nt.id ? nt : x)))} />
     </>
   );
 }

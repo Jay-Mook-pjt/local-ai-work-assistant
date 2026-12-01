@@ -28,7 +28,7 @@ export default function DeliverablesPage() {
   const name = (pid: string) => {
     const p = projects.data?.find((x) => x.id === pid);
     return (
-      <Link href={`/projects/${pid}?tab=deliverables`} className="hover:text-indigo-600">
+      <Link href={`/projects/${pid}?tab=deliverables`} className="hover:text-primary">
         {p ? p.project_code : "…"}
       </Link>
     );
@@ -48,7 +48,7 @@ export default function DeliverablesPage() {
             ))}
           </select>
           <input className="field max-w-xs py-1.5 text-sm" placeholder="산출물 이름 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="검색" />
-          {overdue > 0 && <span className="text-sm text-red-700 dark:text-red-400">제출 예정일 지남 {overdue}건</span>}
+          {overdue > 0 && <span className="text-sm text-danger-text">제출 예정일 지남 {overdue}건</span>}
         </div>
         {list.error && <Alert>{list.error.message}</Alert>}
         {list.loading && !list.data && <Loading />}

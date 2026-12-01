@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type ReactNode } from "react";
-import { Alert, Badge, Button, Card, EmptyState, LinkButton, Loading, MaybeUnknown, PageHeader, Tabs } from "@/components/common/ui";
+import { Alert, Badge, Button, Card, EmptyState, LinkButton, Loading, MaybeUnknown } from "@/components/common/ui";
+import { PageHeader, Tabs as UITabs } from "@/components/ui";
 import { MeetingList } from "@/components/meeting/MeetingList";
 import { SourceChip } from "@/components/meeting/SourceChip";
 import { ProjectFormDialog, ProjectStatusBadge, RemoveProjectDialog } from "@/components/project/ProjectDialogs";
@@ -59,10 +60,22 @@ const TABS = [
 type Tab = (typeof TABS)[number]["id"];
 const TAB_IDS = TABS.map((t) => t.id) as readonly string[];
 
+// DESIGN.md §9.4: 19 tabs become 6 groups with sub-tabs. The ?tab= values stay exactly as before.
+const GROUPS: { id: string; label: string; tabs: Tab[] }[] = [
+  { id: "overview", label: "개요", tabs: ["overview"] },
+  { id: "plan", label: "계획", tabs: ["org", "wbs"] },
+  { id: "scope", label: "범위", tabs: ["requirements", "changes", "trace"] },
+  { id: "quality", label: "품질 · 산출물", tabs: ["quality", "deliverables"] },
+  { id: "records", label: "회의 · 기록", tabs: ["meetings", "decisions", "actions", "issues", "documents", "memory"] },
+  { id: "analysis", label: "분석", tabs: ["intelligence", "continuity", "risks", "reports", "briefings"] },
+];
+const groupOf = (t: Tab) => GROUPS.find((g) => g.tabs.includes(t)) ?? GROUPS[0];
+const tabLabel = (t: Tab) => TABS.find((x) => x.id === t)?.label ?? t;
+
 /** Where a past item came from: meeting date + link to its minutes. */
 function Source({ s, timestamp }: { s: SourceMeeting; timestamp?: string }) {
   return (
-    <Link href={`/meetings/${s.meeting_id}`} className="muted inline-flex items-center gap-1 text-xs hover:text-indigo-600 dark:hover:text-indigo-400">
+    <Link href={`/meetings/${s.meeting_id}`} className="muted inline-flex items-center gap-1 text-xs hover:text-primary">
       {formatDate(s.meeting_date)} · {s.meeting_title}
       {timestamp && timestamp !== "미확인" && <span className="font-mono">[{timestamp}]</span>}
     </Link>
@@ -89,12 +102,12 @@ const NONE_CONFIRMED = "아직 확정된 항목이 없습니다. 회의록의 AI
 
 function TaskBadge({ status }: { status: TaskStatus }) {
   const tone = !isOpenTask(status)
-    ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"
+    ? "bg-success-subtle text-success-text"
     : status === "DELAYED"
-      ? "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300"
+      ? "bg-danger-subtle text-danger-text"
       : status === "UNKNOWN"
-        ? "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"
-        : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
+        ? "bg-warning-subtle text-warning-text"
+        : "bg-surface-muted text-foreground-secondary";
   return <Badge className={tone}>{TASK_STATUS_LABEL[status] ?? status}</Badge>;
 }
 
@@ -112,13 +125,13 @@ function Overview({ p }: { p: Project }) {
       <Card title="프로젝트 정보">
         {p.description && <p className="mb-4 text-sm whitespace-pre-wrap">{p.description}</p>}
         {p.goal && (
-          <div className="mb-4 rounded-lg bg-indigo-50 p-3 text-sm dark:bg-indigo-500/10">
-            <p className="mb-0.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300">목표</p>
+          <div className="mb-4 rounded-lg bg-primary-subtle p-3 text-sm">
+            <p className="mb-0.5 text-xs font-semibold text-primary">목표</p>
             <p className="whitespace-pre-wrap">{p.goal}</p>
           </div>
         )}
         {p.scope && (
-          <div className="mb-4 rounded-lg bg-slate-50 p-3 text-sm dark:bg-slate-800/60">
+          <div className="mb-4 rounded-lg bg-surface-muted p-3 text-sm">
             <p className="mb-0.5 text-xs font-semibold">수행 범위</p>
             <p className="whitespace-pre-wrap">{p.scope}</p>
           </div>
@@ -140,7 +153,7 @@ function Overview({ p }: { p: Project }) {
           </div>
           <div className="flex justify-between">
             <dt className="muted">미완료 업무</dt>
-            <dd className="font-semibold tabular-nums text-amber-700 dark:text-amber-400">{p.open_action_count}건</dd>
+            <dd className="font-semibold tabular-nums text-warning-text">{p.open_action_count}건</dd>
           </div>
           <div className="flex justify-between">
             <dt className="muted">최근 회의</dt>
@@ -206,7 +219,7 @@ function DecisionsTab({ id }: { id: string }) {
   return (
     <div className="space-y-6">
       <p className="text-sm">
-        <Link href={`/decisions?view=threads&project=${id}`} className="text-indigo-600 hover:underline dark:text-indigo-400">
+        <Link href={`/decisions?view=threads&project=${id}`} className="text-primary hover:underline">
           결정 흐름 보기 (변경 이력·충돌·확정 여부)
         </Link>
       </p>
@@ -221,9 +234,9 @@ function DecisionsTab({ id }: { id: string }) {
                 const prev = d.previous_decision_id ? data.confirmed.find((x) => x.id === d.previous_decision_id) : undefined;
                 const replaced = d.status !== "ACTIVE";
                 return (
-                  <li key={d.id} className={`rounded-lg border p-3 text-sm ${replaced ? "border-slate-200 opacity-70 dark:border-slate-800" : "border-slate-200 dark:border-slate-800"}`}>
+                  <li key={d.id} className={`rounded-lg border p-3 text-sm ${replaced ? "border-border opacity-70" : "border-border"}`}>
                     <div className="mb-1 flex flex-wrap items-center gap-2">
-                      <Badge className={replaced ? "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300" : "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300"}>
+                      <Badge className={replaced ? "bg-surface-muted text-foreground-secondary" : "bg-success-subtle text-success-text"}>
                         {DECISION_STATUS_LABEL[d.status] ?? d.status}
                       </Badge>
                       {d.meeting_id && d.meeting_title && d.meeting_date && <SourceChip s={{ meeting_id: d.meeting_id, meeting_title: d.meeting_title, meeting_date: d.meeting_date }} />}
@@ -244,7 +257,7 @@ function DecisionsTab({ id }: { id: string }) {
         {data.recorded.length ? (
           <ul className="space-y-2">
             {data.recorded.map((d, i) => (
-              <li key={`${d.meeting_id}-${i}`} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+              <li key={`${d.meeting_id}-${i}`} className="rounded-lg border border-border p-3 text-sm">
                 <p>{d.content}</p>
                 {d.evidence && <p className="muted mt-1 text-xs">근거: “{d.evidence}”</p>}
                 <div className="mt-1.5">
@@ -277,7 +290,7 @@ function ActionsTab({ id }: { id: string }) {
         <div className="-mx-5 overflow-x-auto">
           <table className="w-full min-w-[40rem] text-sm">
             <thead className="muted text-left text-xs">
-              <tr className="border-b border-slate-200 dark:border-slate-800">
+              <tr className="border-b border-border">
                 <th className="px-5 py-2 font-medium">업무</th>
                 <th className="px-3 py-2 font-medium">담당자</th>
                 <th className="px-3 py-2 font-medium">기한</th>
@@ -285,7 +298,7 @@ function ActionsTab({ id }: { id: string }) {
                 <th className="px-5 py-2 font-medium">출처</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+            <tbody className="divide-y divide-border">
               {rows.map((a) => (
                 <tr key={a.id}>
                   <td className="px-5 py-2.5">{a.task}</td>
@@ -323,7 +336,7 @@ function IssuesTab({ id }: { id: string }) {
     items.length ? (
       <ul className="space-y-2">
         {items.map((i, n) => (
-          <li key={`${i.meeting_id}-${n}`} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+          <li key={`${i.meeting_id}-${n}`} className="rounded-lg border border-border p-3 text-sm">
             <p>{i.content}</p>
             <div className="mt-1.5">
               <Source s={i} />
@@ -340,9 +353,9 @@ function IssuesTab({ id }: { id: string }) {
         {data.confirmed.length ? (
           <ul className="space-y-2">
             {data.confirmed.map((i) => (
-              <li key={i.id} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+              <li key={i.id} className="rounded-lg border border-border p-3 text-sm">
                 <div className="mb-1 flex flex-wrap items-center gap-2">
-                  <Badge className={i.status === "RESOLVED" ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300" : "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300"}>
+                  <Badge className={i.status === "RESOLVED" ? "bg-success-subtle text-success-text" : "bg-warning-subtle text-warning-text"}>
                     {ISSUE_STATUS_LABEL[i.status] ?? i.status}
                   </Badge>
                   {i.meeting_id && i.meeting_title && i.meeting_date && <SourceChip s={{ meeting_id: i.meeting_id, meeting_title: i.meeting_title, meeting_date: i.meeting_date }} />}
@@ -392,7 +405,7 @@ function MemoryTab({ id }: { id: string }) {
           <Section key={type} title={`${label} (${items.length})`}>
             <ul className="space-y-2">
               {items.map((m) => (
-                <li key={m.id} className="rounded-lg border border-slate-200 p-3 text-sm dark:border-slate-800">
+                <li key={m.id} className="rounded-lg border border-border p-3 text-sm">
                   <div className="mb-1 flex flex-wrap items-center gap-2">
                     <span className="muted text-xs">중요도 {m.importance}/5 · 승인 {formatDate(m.created_at)}</span>
                     {m.source_meeting_id && m.meeting_title && m.meeting_date && (
@@ -418,11 +431,11 @@ function DocumentsTab({ id }: { id: string }) {
     <div className="space-y-5">
       <Section title={`회의록 문서 (${data.length})`} hint="이 프로젝트 회의에서 만든 DOCX 회의록입니다.">
         {data.length ? (
-          <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+          <ul className="divide-y divide-border">
             {data.map((d) => (
               <li key={d.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
                 <div className="min-w-0">
-                  <a href={`/api/documents/${d.id}/download`} className="font-medium hover:text-indigo-600 dark:hover:text-indigo-400">
+                  <a href={`/api/documents/${d.id}/download`} className="font-medium hover:text-primary">
                     {d.filename}
                   </a>
                   <p className="muted text-xs">
@@ -463,7 +476,7 @@ function WorkDocuments({ id }: { id: string }) {
           </Button>
         </div>
         {searching && (
-          <div className="mb-4 rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+          <div className="mb-4 rounded-lg border border-border p-4">
             <SearchPanel projectId={id} onOpenDocument={(doc, chunk) => setOpen({ id: doc, chunk })} />
           </div>
         )}
@@ -539,11 +552,11 @@ function BriefingsTab({ id }: { id: string }) {
       {!data && !error && <Loading />}
       {data && data.length === 0 && <p className="muted text-sm">아직 만든 브리핑이 없습니다.</p>}
       {data && data.length > 0 && (
-        <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+        <ul className="divide-y divide-border">
           {data.map((b) => (
             <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
               <div className="min-w-0">
-                <Link href={`/briefings/${b.id}`} className="font-medium hover:text-indigo-600 dark:hover:text-indigo-400">
+                <Link href={`/briefings/${b.id}`} className="font-medium hover:text-primary">
                   {b.scheduled_date ?? "날짜 미정"} 회의 브리핑{b.meeting_title ? ` · ${b.meeting_title}` : ""}
                 </Link>
                 <p className="muted truncate text-xs">
@@ -585,17 +598,17 @@ function ProjectDetail() {
 
   return (
     <>
-      <Link href="/projects" className="muted mb-2 inline-block text-sm hover:text-indigo-600">
-        ← 프로젝트 목록
-      </Link>
       <PageHeader
+        back={{ href: "/projects", label: "프로젝트 목록" }}
         title={p.name}
-        description={
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <span className="font-mono">{p.project_code}</span>
+        meta={
+          <>
+            <span className="rounded-xs border border-border px-1.5 font-mono text-caption text-muted-foreground">{p.project_code}</span>
             <ProjectStatusBadge status={p.status} />
-          </span>
+          </>
         }
+        description={[p.customer_name, p.start_date && p.end_date ? `${formatDate(p.start_date)} – ${formatDate(p.end_date)}` : null].filter(Boolean).join(" · ") || undefined}
+        className="mb-4"
         actions={
           can(perms, "project.edit") ? (
             <>
@@ -609,7 +622,30 @@ function ProjectDetail() {
           ) : undefined
         }
       />
-      <Tabs tabs={TABS.map((t) => ({ ...t, count: t.id === "meetings" ? p.meeting_count : t.id === "actions" ? p.open_action_count : undefined }))} value={tab} onChange={change} />
+      <UITabs
+        label="프로젝트 영역"
+        tabs={GROUPS.map((g) => ({
+          id: g.id,
+          label: g.label,
+          count: g.id === "records" ? p.open_action_count || undefined : undefined,
+        }))}
+        value={groupOf(tab).id}
+        onChange={(gid) => change((GROUPS.find((g) => g.id === gid) ?? GROUPS[0]).tabs[0])}
+      />
+      {groupOf(tab).tabs.length > 1 && (
+        <UITabs
+          variant="segmented"
+          label={`${groupOf(tab).label} 세부`}
+          className="mt-3"
+          tabs={groupOf(tab).tabs.map((t) => ({
+            id: t,
+            label: tabLabel(t),
+            count: t === "meetings" ? p.meeting_count : t === "actions" ? p.open_action_count : undefined,
+          }))}
+          value={tab}
+          onChange={change}
+        />
+      )}
       <div className="mt-5">
         {tab === "overview" && <Overview p={p} />}
         {tab === "intelligence" && <ProjectIntelligenceTab projectId={id} />}

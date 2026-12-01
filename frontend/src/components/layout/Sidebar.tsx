@@ -1,62 +1,22 @@
 "use client";
 
+import { Check, ChevronsUpDown, FolderKanban, LayoutGrid, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { Icon, type IconName } from "@/components/common/Icon";
-import { cx } from "@/components/common/ui";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, Tooltip, cn } from "@/components/ui";
+import { useCurrentProject } from "@/components/layout/ProjectContext";
+import { NAV_FOOTER, NAV_GROUPS, type NavItem } from "@/components/layout/nav";
+import { onLoginPage } from "@/components/layout/storage";
 import { getAccess } from "@/services/si";
 
-type NavItem = { href: string; label: string; icon: IconName; match: (p: string) => boolean; sub?: boolean };
-
-// Menu order follows the directive (Dashboard, AI Assistant, Projects, Meetings, Tasks, Decisions, Issues,
-// Documents, Reports, Workflow, Settings); mail and the older history screen sit next to the items they extend.
-const GROUPS: { title?: string; items: NavItem[] }[] = [
-  {
-    items: [
-      { href: "/", label: "대시보드", icon: "dashboard", match: (p) => p === "/" },
-      { href: "/portfolio", label: "프로젝트 포트폴리오", icon: "report", match: (p) => p.startsWith("/portfolio") },
-      { href: "/assistant", label: "AI 어시스턴트", icon: "chat", match: (p) => p.startsWith("/assistant") },
-    ],
-  },
-  {
-    title: "프로젝트 업무",
-    items: [
-      { href: "/projects", label: "프로젝트", icon: "folder", match: (p) => p.startsWith("/projects") },
-      { href: "/requirements", label: "요구사항", icon: "check", match: (p) => p.startsWith("/requirements"), sub: true },
-      { href: "/change-requests", label: "변경 요청", icon: "refresh", match: (p) => p.startsWith("/change-requests"), sub: true },
-      { href: "/deliverables", label: "산출물", icon: "file", match: (p) => p.startsWith("/deliverables"), sub: true },
-      { href: "/quality", label: "테스트 · 품질", icon: "check", match: (p) => p.startsWith("/quality"), sub: true },
-      { href: "/meetings", label: "회의록", icon: "meetings", match: (p) => p === "/meetings" || /^\/meetings\/(?!new)/.test(p) },
-      { href: "/meetings/new", label: "새 회의록 생성", icon: "plus", match: (p) => p === "/meetings/new", sub: true },
-      { href: "/tasks", label: "업무", icon: "tasks", match: (p) => p.startsWith("/tasks") },
-      { href: "/decisions", label: "결정사항", icon: "check", match: (p) => p.startsWith("/decisions") },
-      { href: "/issues", label: "이슈", icon: "alert", match: (p) => p.startsWith("/issues") },
-      { href: "/documents", label: "문서", icon: "file", match: (p) => p.startsWith("/documents") },
-    ],
-  },
-  {
-    title: "보고 · 공유",
-    items: [
-      { href: "/reports", label: "보고서", icon: "report", match: (p) => p.startsWith("/reports") },
-      { href: "/workflow", label: "워크플로", icon: "refresh", match: (p) => p.startsWith("/workflow") },
-      { href: "/emails", label: "메일", icon: "mail", match: (p) => p.startsWith("/emails") },
-    ],
-  },
-  {
-    title: "기타",
-    items: [
-      { href: "/history", label: "이력", icon: "history", match: (p) => p.startsWith("/history") },
-      { href: "/settings", label: "설정", icon: "settings", match: (p) => p.startsWith("/settings") },
-    ],
-  },
-];
-// SI-K: shown to system administrators only (the page and its API check it again)
-const ADMIN_ITEM: NavItem = { href: "/admin", label: "관리", icon: "settings", match: (p) => p.startsWith("/admin") };
+// DESIGN.md §9.1–9.2: product mark · project switcher · grouped menu (no indented sub-items) · footer (history,
+// settings, admin, collapse). 240px, or 56px icons-only when collapsed (remembered by AppShell).
 
 function useIsAdmin(): boolean {
   const [admin, setAdmin] = useState(false);
   useEffect(() => {
+    if (onLoginPage()) return;
     let alive = true;
     getAccess()
       .then((a) => alive && setAdmin(a.system_role === "ADMIN"))
@@ -68,10 +28,9 @@ function useIsAdmin(): boolean {
   return admin;
 }
 
-type Props = { onNavigate?: () => void };
+type Props = { collapsed?: boolean; onToggleCollapse?: () => void; onNavigate?: () => void };
 
-// usePathname() is request-time data on dynamic routes (e.g. /meetings/[id]),
-// so the highlighted nav streams in behind a Suspense boundary.
+// usePathname() is request-time data on dynamic routes, so the highlighted menu streams in behind Suspense.
 export function Sidebar(props: Props) {
   return (
     <Suspense fallback={<SidebarView pathname="" {...props} />}>
@@ -81,55 +40,142 @@ export function Sidebar(props: Props) {
 }
 
 function SidebarWithPath(props: Props) {
-  return <SidebarView pathname={usePathname()} {...props} />;
+  return <SidebarView pathname={usePathname() ?? ""} {...props} />;
 }
 
-function SidebarView({ pathname, onNavigate }: Props & { pathname: string }) {
-  const admin = useIsAdmin();
-  const groups = admin ? GROUPS.map((g, i) => (i === GROUPS.length - 1 ? { ...g, items: [...g.items, ADMIN_ITEM] } : g)) : GROUPS;
+function ProjectSwitcher({ collapsed, onNavigate }: { collapsed?: boolean; onNavigate?: () => void }) {
+  const { projects, current, setCurrent } = useCurrentProject();
+  const router = useRouter();
+  const go = (id: string | null) => {
+    setCurrent(id);
+    onNavigate?.();
+    router.push(id ? `/projects/${id}` : "/portfolio");
+  };
+  const trigger = (
+    <button
+      type="button"
+      aria-label={`프로젝트 선택: ${current ? current.name : "전체 프로젝트"}`}
+      className={cn(
+        "flex h-8 w-full items-center gap-2 rounded-sm border border-border-strong bg-surface text-left text-small hover:bg-surface-muted",
+        collapsed ? "justify-center px-0" : "px-2",
+      )}
+    >
+      {current ? <FolderKanban className="size-4 shrink-0 text-muted-foreground" /> : <LayoutGrid className="size-4 shrink-0 text-muted-foreground" />}
+      {!collapsed && (
+        <>
+          <span className="min-w-0 flex-1 truncate font-medium">{current ? current.name : "전체 프로젝트"}</span>
+          {current && <span className="shrink-0 rounded-xs border border-border px-1 font-mono text-caption text-muted-foreground">{current.project_code}</span>}
+          <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />
+        </>
+      )}
+    </button>
+  );
   return (
-    <nav className="flex h-full flex-col">
-      <div className="flex h-16 items-center gap-2.5 px-5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white">
-          <Icon name="audio" className="h-4 w-4" />
-        </div>
-        <div className="leading-tight">
-          <p className="text-sm font-semibold">AI Work Assistant</p>
-          <p className="muted text-xs">Local Meeting Agent</p>
-        </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="max-h-[60vh] w-64 overflow-y-auto">
+        <DropdownMenuItem onSelect={() => go(null)}>
+          <LayoutGrid />
+          <span className="flex-1">전체 프로젝트</span>
+          {!current && <Check className="text-primary" />}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuLabel>프로젝트 {projects.length}개</DropdownMenuLabel>
+        {projects.map((p) => (
+          <DropdownMenuItem key={p.id} onSelect={() => go(p.id)}>
+            <FolderKanban />
+            <span className="min-w-0 flex-1 truncate">{p.name}</span>
+            <span className="font-mono text-caption text-muted-foreground">{p.project_code}</span>
+            {current?.id === p.id && <Check className="text-primary" />}
+          </DropdownMenuItem>
+        ))}
+        {!projects.length && <p className="px-2 py-1.5 text-small text-muted-foreground">볼 수 있는 프로젝트가 없습니다.</p>}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function NavLink({ item, active, collapsed, href, onNavigate }: { item: NavItem; active: boolean; collapsed?: boolean; href: string; onNavigate?: () => void }) {
+  const Icon = item.icon;
+  const link = (
+    <Link
+      href={href}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      aria-label={collapsed ? item.label : undefined}
+      className={cn(
+        "relative flex h-8 items-center gap-2.5 rounded-sm text-body font-medium transition-colors",
+        collapsed ? "justify-center px-0" : "px-2",
+        active ? "bg-primary-subtle text-primary" : "text-foreground-secondary hover:bg-surface-muted hover:text-foreground",
+      )}
+    >
+      <Icon className="size-[18px] shrink-0" strokeWidth={1.75} aria-hidden />
+      {!collapsed && <span className="truncate">{item.label}</span>}
+    </Link>
+  );
+  return collapsed ? (
+    <Tooltip content={item.label} side="right">
+      {link}
+    </Tooltip>
+  ) : (
+    link
+  );
+}
+
+function SidebarView({ pathname, collapsed, onToggleCollapse, onNavigate }: Props & { pathname: string }) {
+  const admin = useIsAdmin();
+  const { current } = useCurrentProject();
+  const href = (item: NavItem) => (item.projectParam && current ? `${item.href}?project=${current.id}` : item.href);
+  return (
+    <nav aria-label="주 메뉴" className="flex h-full flex-col">
+      <div className={cn("flex h-12 shrink-0 items-center gap-2", collapsed ? "justify-center" : "px-4")}>
+        <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-sm bg-primary text-caption font-semibold text-primary-foreground">
+          SI
+        </span>
+        {!collapsed && <span className="truncate text-body font-semibold">SI Intelligence</span>}
       </div>
-      <div className="flex-1 overflow-y-auto px-3 py-2">
-        {groups.map((g, gi) => (
-          <div key={gi} className={gi ? "mt-3" : undefined}>
-            {g.title && <p className="muted px-3 pb-1 text-[11px] font-semibold tracking-wide">{g.title}</p>}
+      <div className={cn("shrink-0 pb-2", collapsed ? "px-2" : "px-3")}>
+        <ProjectSwitcher collapsed={collapsed} onNavigate={onNavigate} />
+      </div>
+      <div className={cn("min-h-0 flex-1 overflow-y-auto pb-3", collapsed ? "px-2" : "px-3")}>
+        {NAV_GROUPS.map((g, gi) => (
+          <div key={gi} className={gi ? "mt-4" : "mt-1"}>
+            {g.title &&
+              (collapsed ? (
+                <div aria-hidden className="mx-2 mb-2 h-px bg-border" />
+              ) : (
+                <p className="mb-1 px-2 text-caption font-medium text-muted-foreground">{g.title}</p>
+              ))}
             <ul className="space-y-0.5">
-              {g.items.map((item) => {
-                const active = item.match(pathname);
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      onClick={onNavigate}
-                      aria-current={active ? "page" : undefined}
-                      className={cx(
-                        "flex items-center gap-3 rounded-lg px-3 font-medium transition-colors",
-                        item.sub ? "py-1.5 pl-9 text-[13px]" : "py-2 text-sm",
-                        active
-                          ? "bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300"
-                          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100",
-                      )}
-                    >
-                      <Icon name={item.icon} className={item.sub ? "h-4 w-4" : "h-[18px] w-[18px]"} />
-                      {item.label}
-                    </Link>
-                  </li>
-                );
-              })}
+              {g.items.map((item) => (
+                <li key={item.href}>
+                  <NavLink item={item} href={href(item)} active={item.match(pathname)} collapsed={collapsed} onNavigate={onNavigate} />
+                </li>
+              ))}
             </ul>
           </div>
         ))}
       </div>
-      <p className="muted px-5 py-4 text-xs">모든 처리는 이 Mac 안에서만 수행됩니다.</p>
+      <div className={cn("shrink-0 space-y-0.5 border-t border-border py-2", collapsed ? "px-2" : "px-3")}>
+        {NAV_FOOTER.filter((i) => !i.adminOnly || admin).map((item) => (
+          <NavLink key={item.href} item={item} href={item.href} active={item.match(pathname)} collapsed={collapsed} onNavigate={onNavigate} />
+        ))}
+        {onToggleCollapse && (
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            aria-label={collapsed ? "사이드바 펼치기" : "사이드바 접기"}
+            title={collapsed ? "사이드바 펼치기 (⌘\\)" : "사이드바 접기 (⌘\\)"}
+            className={cn(
+              "flex h-8 w-full items-center gap-2.5 rounded-sm text-body font-medium text-muted-foreground hover:bg-surface-muted hover:text-foreground",
+              collapsed ? "justify-center" : "px-2",
+            )}
+          >
+            {collapsed ? <PanelLeftOpen className="size-[18px]" strokeWidth={1.75} /> : <PanelLeftClose className="size-[18px]" strokeWidth={1.75} />}
+            {!collapsed && "사이드바 접기"}
+          </button>
+        )}
+      </div>
     </nav>
   );
 }

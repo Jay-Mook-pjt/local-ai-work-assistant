@@ -162,7 +162,7 @@ export default function SettingsPage() {
       {access.data && access.data.system_role !== "ADMIN" && (
         <Alert tone="info">AI 모델, 메일 서버 확인, 용어집, 위험 판단 기준, 의미 기반 검색은 관리자만 바꿀 수 있습니다. 화면 설정과 내 비밀번호는 직접 바꿀 수 있습니다.</Alert>
       )}
-      <div className="grid gap-6 xl:grid-cols-2">
+      <div className="grid gap-6 xl:grid-cols-2 [&>*]:min-w-0">
         <SystemStatus />
 
         <Card title="AI 모델">
@@ -179,7 +179,7 @@ export default function SettingsPage() {
                 onClick={() => applyTheme(t.id)}
                 className={cx(
                   "rounded-lg border px-4 py-2 text-sm",
-                  theme === t.id ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300" : "border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800",
+                  theme === t.id ? "border-primary bg-primary-subtle text-primary" : "border-border-strong hover:bg-surface-muted",
                 )}
               >
                 {t.label}

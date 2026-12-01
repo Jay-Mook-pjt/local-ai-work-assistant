@@ -40,7 +40,7 @@ export function ProjectSelect({
         {/* keep a preselected id visible while loading or if it is no longer listed */}
         {value && data && !data.some((p) => p.id === value) && <option value={value}>선택한 프로젝트 (사용 불가)</option>}
       </select>
-      {error && <p className="mt-1 text-xs text-red-600 dark:text-red-400">프로젝트 목록을 불러오지 못했습니다: {error.message}</p>}
+      {error && <p className="mt-1 text-xs text-danger-text">프로젝트 목록을 불러오지 못했습니다: {error.message}</p>}
     </>
   );
 }
@@ -83,17 +83,17 @@ export function ProjectContextSummary({
   return (
     <div className="space-y-4 text-sm">
       {onOptionsChange && data.searched_meetings > 0 && (
-        <div className="space-y-1.5 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
+        <div className="space-y-1.5 rounded-lg bg-surface-muted p-3">
           <label className="flex items-start gap-2">
-            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-indigo-600" checked={useHistory} onChange={(e) => set({ use_project_history: e.target.checked })} />
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" checked={useHistory} onChange={(e) => set({ use_project_history: e.target.checked })} />
             <span>과거 회의를 참고해 분석 <span className="muted text-xs">(결정사항·미완료 업무·이슈를 AI에 참고 자료로 전달)</span></span>
           </label>
           <label className={`flex items-start gap-2 ${useHistory ? "" : "opacity-50"}`}>
-            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-indigo-600" disabled={!useHistory} checked={includePending} onChange={(e) => set({ include_pending_actions: e.target.checked })} />
+            <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primary" disabled={!useHistory} checked={includePending} onChange={(e) => set({ include_pending_actions: e.target.checked })} />
             <span>미완료 업무 함께 참고</span>
           </label>
           {explicit && (
-            <button type="button" className="text-xs text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => set({ history_meeting_ids: null })}>
+            <button type="button" className="text-xs text-primary hover:underline" onClick={() => set({ history_meeting_ids: null })}>
               참조할 회의를 자동 선택으로 되돌리기
             </button>
           )}
@@ -128,7 +128,7 @@ export function ProjectContextSummary({
                 <p>{t.text}</p>
                 <p className="muted text-xs">
                   {t.assignee ?? "미확인"} · {t.deadline ?? "미확인"} · {TASK_STATUS_LABEL[t.status as TaskStatus] ?? t.status} ·{" "}
-                  <Link href={`/meetings/${t.meeting_id}`} target="_blank" className="hover:text-indigo-600">
+                  <Link href={`/meetings/${t.meeting_id}`} target="_blank" className="hover:text-primary">
                     {formatDate(t.meeting_date)} {t.meeting_title}
                   </Link>
                 </p>
@@ -154,9 +154,9 @@ export function ProjectContextSummary({
 function PastMeetingItem({ m, checked, onToggle }: { m: PastMeetingRef; checked?: boolean; onToggle?: () => void }) {
   return (
     <li className="flex gap-2">
-      {checked !== undefined && <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-indigo-600" checked={checked} onChange={onToggle} aria-label={`${m.meeting_title} 참조`} />}
+      {checked !== undefined && <input type="checkbox" className="mt-1 h-4 w-4 shrink-0 accent-primary" checked={checked} onChange={onToggle} aria-label={`${m.meeting_title} 참조`} />}
       <div className="min-w-0">
-        <Link href={`/meetings/${m.meeting_id}`} target="_blank" className="flex gap-2 hover:text-indigo-600 dark:hover:text-indigo-400">
+        <Link href={`/meetings/${m.meeting_id}`} target="_blank" className="flex gap-2 hover:text-primary">
           <span className="muted shrink-0 tabular-nums">{formatDate(m.meeting_date)}</span>
           <span className="truncate">{m.meeting_title}</span>
         </Link>
@@ -183,13 +183,13 @@ function Dialog({ open, onClose, title, children, footer }: { open: boolean; onC
         e.preventDefault();
         onClose();
       }}
-      className="card m-auto w-[min(92vw,30rem)] p-0 text-slate-900 backdrop:bg-black/40 dark:text-slate-100"
+      className="card m-auto w-[min(92vw,30rem)] p-0 text-foreground backdrop:bg-overlay"
     >
-      <div className="border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+      <div className="border-b border-border px-5 py-3.5">
         <h3 className="text-base font-semibold">{title}</h3>
       </div>
       <div className="max-h-[60vh] overflow-y-auto p-5">{children}</div>
-      <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-800">{footer}</div>
+      <div className="flex justify-end gap-2 border-t border-border px-5 py-3">{footer}</div>
     </dialog>
   );
 }
@@ -299,7 +299,7 @@ function LinkMeetingsForm({ projectId, onClose, onLinked }: { projectId: string;
             <li className="muted mb-2 text-xs">프로젝트가 지정되지 않은 회의만 표시됩니다. 다른 프로젝트의 회의는 해당 회의 화면에서 변경하세요.</li>
             {data.map((m) => (
               <li key={m.id}>
-                <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                <label className="flex cursor-pointer items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-surface-muted">
                   <input type="checkbox" checked={picked.has(m.id)} onChange={() => toggle(m.id)} />
                   <span className="muted shrink-0 tabular-nums">{formatDate(m.meeting_date)}</span>
                   <span className="truncate">{m.title}</span>

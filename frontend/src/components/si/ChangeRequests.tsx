@@ -110,17 +110,17 @@ function ObjectPicker({ projectId, types, onPick, label, busy, withKind }: { pro
 function ImpactRow({ i, editable, busy, onDecide }: { i: Impact; editable: boolean; busy: boolean; onDecide: (status: "CONFIRMED" | "DISMISSED") => void }) {
   const path = i.evidence?.path ?? [];
   return (
-    <tr className={cx("border-b border-slate-100 align-top dark:border-slate-800", (i.status === "DISMISSED" || i.status === "SUPERSEDED") && "opacity-50")}>
+    <tr className={cx("border-b border-border align-top", (i.status === "DISMISSED" || i.status === "SUPERSEDED") && "opacity-50")}>
       <td className="py-1.5 pr-2 text-xs whitespace-nowrap">{i.type_label}</td>
       <td className="py-1.5 pr-2 text-xs">
         {i.label}
         {path.length > 1 && (
-          <p className="muted text-[11px]">
+          <p className="muted text-caption">
             경로: {path.map((p, k) => (k === 0 ? p.label : ` → (${p.relation === "IMPLEMENTS" ? "구현" : p.relation === "DEPENDS_ON" ? (p.type === "WBS" ? "선후행" : "의존") : p.relation === "VALIDATES" ? "검증" : "관련"}) ${p.label}`)).join("")}
           </p>
         )}
-        {i.origin === "AI" && i.evidence?.reason && <p className="text-[11px] text-indigo-700 dark:text-indigo-300">AI: {String(i.evidence.reason)}</p>}
-        {i.description && <p className="muted text-[11px]">{i.description}</p>}
+        {i.origin === "AI" && i.evidence?.reason && <p className="text-caption text-primary">AI: {String(i.evidence.reason)}</p>}
+        {i.description && <p className="muted text-caption">{i.description}</p>}
       </td>
       <td className="py-1.5 pr-2 text-xs whitespace-nowrap">{i.impact_label}</td>
       <td className="py-1.5 pr-2 text-xs whitespace-nowrap">
@@ -129,7 +129,7 @@ function ImpactRow({ i, editable, busy, onDecide }: { i: Impact; editable: boole
         {i.confidence !== null && <span className="muted"> · {Math.round(i.confidence * 100)}%</span>}
       </td>
       <td className="py-1.5 pr-2 text-xs whitespace-nowrap">
-        {i.status === "PROPOSED" ? <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">제안</Badge> : i.status === "CONFIRMED" ? "확정" : i.status === "DISMISSED" ? "제외" : "해당 없음"}
+        {i.status === "PROPOSED" ? <Badge className="bg-warning-subtle text-warning-text">제안</Badge> : i.status === "CONFIRMED" ? "확정" : i.status === "DISMISSED" ? "제외" : "해당 없음"}
       </td>
       <td className="py-1 text-right whitespace-nowrap">
         {editable && i.status !== "SUPERSEDED" && (
@@ -277,7 +277,7 @@ function CrDialog({ projectId, id, canCreate, onClose, onSaved }: { projectId: s
                 {targets.map((t, k) => (
                   <li key={`${t.type}${t.id}`} className="flex items-center gap-2">
                     {TYPE_LABEL[t.type]} · {t.label} · {IMPACT_LABEL[t.kind]}
-                    <button type="button" className="muted hover:text-red-600" aria-label="대상 빼기" onClick={() => setTargets(targets.filter((_, j) => j !== k))}>
+                    <button type="button" className="muted hover:text-danger-text" aria-label="대상 빼기" onClick={() => setTargets(targets.filter((_, j) => j !== k))}>
                       ✕
                     </button>
                   </li>
@@ -303,7 +303,7 @@ function CrDialog({ projectId, id, canCreate, onClose, onSaved }: { projectId: s
             <Sec title="상태 · 승인">
               <Moves moves={d.transitions} busy={busy} onMove={(to, note) => void act(() => moveChangeRequest(d.id, to, note), "상태를 바꿨습니다.")} />
               {d.pending_approval ? (
-                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs dark:border-amber-500/40 dark:bg-amber-500/10">
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/30 bg-warning-subtle px-3 py-2 text-xs">
                   <span>
                     승인 대기 · {d.pending_approval.requested_by} 요청 · {formatDateTime(d.pending_approval.created_at)}
                   </span>
@@ -368,7 +368,7 @@ function CrDialog({ projectId, id, canCreate, onClose, onSaved }: { projectId: s
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[40rem] text-sm">
                     <thead>
-                      <tr className="muted border-b border-slate-200 text-left text-xs dark:border-slate-700">
+                      <tr className="muted border-b border-border text-left text-xs">
                         <th className="py-1 pr-2 font-medium">유형</th>
                         <th className="py-1 pr-2 font-medium">대상</th>
                         <th className="py-1 pr-2 font-medium">영향</th>
@@ -404,8 +404,8 @@ function CrDialog({ projectId, id, canCreate, onClose, onSaved }: { projectId: s
                 <div className="space-y-1 text-xs">
                   <p>
                     예상 종료 {d.schedule.expected_end_before ? formatDate(d.schedule.expected_end_before) : "-"} → <b>{d.schedule.expected_end_after ? formatDate(d.schedule.expected_end_after) : "-"}</b>
-                    {d.schedule.shift_days ? <span className="text-red-700 dark:text-red-400"> (+{d.schedule.shift_days}일)</span> : " (변화 없음)"}
-                    {d.schedule.slip_vs_project_end ? <span className="text-red-700 dark:text-red-400"> · 프로젝트 종료일보다 {d.schedule.slip_vs_project_end}일 늦음</span> : null}
+                    {d.schedule.shift_days ? <span className="text-danger-text"> (+{d.schedule.shift_days}일)</span> : " (변화 없음)"}
+                    {d.schedule.slip_vs_project_end ? <span className="text-danger-text"> · 프로젝트 종료일보다 {d.schedule.slip_vs_project_end}일 늦음</span> : null}
                   </p>
                   {d.schedule.moved && d.schedule.moved.length > 0 && <p className="muted">밀리는 작업: {d.schedule.moved.map((m) => `${m.title} (${m.before.slice(5)} → ${m.after.slice(5)})`).join(", ")}</p>}
                   <p className="muted">{d.schedule.note}</p>
@@ -443,7 +443,7 @@ export function CrTable({ rows, onOpen, projectName }: { rows: ChangeRequest[]; 
     <div className="overflow-x-auto">
       <table className="w-full min-w-[44rem] text-sm">
         <thead>
-          <tr className="muted border-b border-slate-200 text-left text-xs whitespace-nowrap dark:border-slate-700">
+          <tr className="muted border-b border-border text-left text-xs whitespace-nowrap">
             {projectName && <th className="py-1.5 pr-2 font-medium">프로젝트</th>}
             <th className="py-1.5 pr-2 font-medium">ID</th>
             <th className="py-1.5 pr-2 font-medium">제목</th>
@@ -455,11 +455,11 @@ export function CrTable({ rows, onOpen, projectName }: { rows: ChangeRequest[]; 
         </thead>
         <tbody>
           {rows.map((c) => (
-            <tr key={c.id} className="border-b border-slate-100 dark:border-slate-800">
+            <tr key={c.id} className="border-b border-border">
               {projectName && <td className="py-1.5 pr-2 text-xs">{projectName(c.project_id)}</td>}
               <td className="py-1.5 pr-2 font-mono text-xs whitespace-nowrap">{c.cr_code}</td>
               <td className="py-1.5 pr-2">
-                <button type="button" className="text-left hover:text-indigo-600 dark:hover:text-indigo-400" onClick={() => onOpen(c.id)}>
+                <button type="button" className="text-left hover:text-primary" onClick={() => onOpen(c.id)}>
                   {c.title}
                 </button>
               </td>
@@ -467,7 +467,7 @@ export function CrTable({ rows, onOpen, projectName }: { rows: ChangeRequest[]; 
               <td className="py-1.5 pr-2 text-xs whitespace-nowrap">
                 {c.requester_name} · {c.requested_at ? formatDate(c.requested_at) : "-"}
               </td>
-              <td className={cx("py-1.5 pr-2 text-xs whitespace-nowrap", !!c.impacts?.PROPOSED && "text-amber-700 dark:text-amber-400")}>{impactSummary(c.impacts)}</td>
+              <td className={cx("py-1.5 pr-2 text-xs whitespace-nowrap", !!c.impacts?.PROPOSED && "text-warning-text")}>{impactSummary(c.impacts)}</td>
               <td className="py-1.5">
                 <CrStatusBadge status={c.status} label={c.status_label} />
               </td>

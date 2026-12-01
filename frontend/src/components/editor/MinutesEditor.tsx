@@ -14,7 +14,7 @@ function Block({ title, children, onAdd, addLabel }: { title: string; children: 
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold">{title}</h3>
         {onAdd && (
-          <button type="button" onClick={onAdd} className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+          <button type="button" onClick={onAdd} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
             <Icon name="plus" className="h-3.5 w-3.5" /> {addLabel}
           </button>
         )}
@@ -26,7 +26,7 @@ function Block({ title, children, onAdd, addLabel }: { title: string; children: 
 
 function RemoveBtn({ onClick }: { onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10" aria-label="삭제">
+    <button type="button" onClick={onClick} className="rounded p-1.5 text-muted-foreground hover:bg-danger-subtle hover:text-danger-text" aria-label="삭제">
       <Icon name="trash" className="h-4 w-4" />
     </button>
   );
@@ -77,7 +77,7 @@ export function MinutesEditor({ initial, onSave, onCancel }: { initial: MeetingM
         onAdd={() => patch("discussion_items", [...m.discussion_items, { topic: "", content: "", speaker: UNKNOWN, timestamp: UNKNOWN } satisfies DiscussionItem])}
       >
         {m.discussion_items.map((d, i) => (
-          <div key={i} className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+          <div key={i} className="space-y-2 rounded-lg border border-border p-3">
             <div className="flex gap-2">
               <input className={small} value={d.topic} placeholder="주제" onChange={(e) => patch("discussion_items", upd(m.discussion_items, i, { topic: e.target.value }))} aria-label="주제" />
               <input className={`${small} w-32`} value={d.speaker} placeholder="발언자" onChange={(e) => patch("discussion_items", upd(m.discussion_items, i, { speaker: e.target.value }))} aria-label="발언자" />
@@ -91,7 +91,7 @@ export function MinutesEditor({ initial, onSave, onCancel }: { initial: MeetingM
 
       <Block title="의사결정 사항" addLabel="결정사항 추가" onAdd={() => patch("decisions", [...m.decisions, { content: "", evidence: "", timestamp: UNKNOWN } satisfies Decision])}>
         {m.decisions.map((d, i) => (
-          <div key={i} className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+          <div key={i} className="space-y-2 rounded-lg border border-border p-3">
             <div className="flex gap-2">
               <input className={small} value={d.content} placeholder="결정 내용" onChange={(e) => patch("decisions", upd(m.decisions, i, { content: e.target.value }))} aria-label="결정 내용" />
               <input className={`${small} w-28 font-mono`} value={d.timestamp} onChange={(e) => patch("decisions", upd(m.decisions, i, { timestamp: e.target.value }))} aria-label="타임스탬프" />
@@ -110,7 +110,7 @@ export function MinutesEditor({ initial, onSave, onCancel }: { initial: MeetingM
         }
       >
         {m.action_items.map((a, i) => (
-          <div key={a.id} className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+          <div key={a.id} className="space-y-2 rounded-lg border border-border p-3">
             <div className="flex gap-2">
               <input className={small} value={a.task} placeholder="업무 내용" onChange={(e) => patch("action_items", upd(m.action_items, i, { task: e.target.value }))} aria-label="업무 내용" />
               <RemoveBtn onClick={() => patch("action_items", m.action_items.filter((_, j) => j !== i))} />
@@ -140,7 +140,7 @@ export function MinutesEditor({ initial, onSave, onCancel }: { initial: MeetingM
 
       <p className="muted text-xs">확인되지 않은 담당자·기한은 &lsquo;{UNKNOWN}&rsquo;로 남겨 두세요.</p>
       {error && <Alert title="저장하지 못했습니다.">{error}</Alert>}
-      <div className="sticky bottom-0 -mx-5 -mb-5 flex justify-end gap-2 border-t border-slate-200 bg-white/90 px-5 py-3 backdrop-blur dark:border-slate-800 dark:bg-slate-900/90">
+      <div className="sticky bottom-0 -mx-5 -mb-5 flex justify-end gap-2 border-t border-border bg-white/90 px-5 py-3 backdrop-blur">
         <Button variant="secondary" onClick={onCancel} disabled={saving}>
           취소
         </Button>

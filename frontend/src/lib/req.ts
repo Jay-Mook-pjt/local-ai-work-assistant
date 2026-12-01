@@ -6,14 +6,14 @@ export const REQ_STATUS_LABEL: Record<ReqStatus, string> = {
   DRAFT: "초안", REVIEW: "검토", APPROVED: "승인", IN_PROGRESS: "진행 중", IMPLEMENTED: "구현 완료", VERIFIED: "검증 완료", REJECTED: "기각", DEFERRED: "보류",
 };
 export const REQ_STATUS_TONE: Record<ReqStatus, string> = {
-  DRAFT: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
-  REVIEW: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  APPROVED: "bg-indigo-100 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300",
-  IN_PROGRESS: "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300",
-  IMPLEMENTED: "bg-teal-100 text-teal-800 dark:bg-teal-500/15 dark:text-teal-300",
-  VERIFIED: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
-  REJECTED: "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300",
-  DEFERRED: "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300",
+  DRAFT: "bg-surface-muted text-foreground-secondary",
+  REVIEW: "bg-warning-subtle text-warning-text",
+  APPROVED: "bg-primary-subtle text-primary",
+  IN_PROGRESS: "bg-info-subtle text-info-text",
+  IMPLEMENTED: "bg-success-subtle text-success-text",
+  VERIFIED: "bg-success-subtle text-success-text",
+  REJECTED: "bg-danger-subtle text-danger-text",
+  DEFERRED: "bg-surface-muted text-foreground-secondary",
 };
 export const CATEGORIES: ReqCategory[] = ["FUNCTIONAL", "NON_FUNCTIONAL", "INTERFACE", "DATA", "SECURITY", "PERFORMANCE", "OTHER"];
 export const CATEGORY_LABEL: Record<ReqCategory, string> = { FUNCTIONAL: "기능", NON_FUNCTIONAL: "비기능", INTERFACE: "인터페이스", DATA: "데이터", SECURITY: "보안", PERFORMANCE: "성능", OTHER: "기타" };

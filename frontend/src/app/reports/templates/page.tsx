@@ -21,7 +21,7 @@ function SectionsEditor({ kind, sections, onChange, disabled }: { kind: ReportKi
       {sections.map((s, i) => {
         const builtin = keys.find((k) => k.key === s.key);
         return (
-          <div key={s.key} className="rounded-lg border border-slate-200 p-2 dark:border-slate-700">
+          <div key={s.key} className="rounded-lg border border-border p-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="muted w-24 shrink-0 text-xs">{builtin ? `기본: ${builtin.title}` : "추가 섹션"}</span>
               <input className="field min-w-40 flex-1 py-1 text-sm" maxLength={100} aria-label="섹션 제목" value={s.title} disabled={disabled} onChange={(e) => set(i, { title: e.target.value })} />
@@ -31,7 +31,7 @@ function SectionsEditor({ kind, sections, onChange, disabled }: { kind: ReportKi
               <Button variant="ghost" className="px-1.5 py-0.5 text-xs" disabled={disabled || i === sections.length - 1} onClick={() => onChange(moveSection(sections, i, 1))} aria-label="아래로">
                 ↓
               </Button>
-              <Button variant="ghost" className="px-1.5 py-0.5 text-xs text-red-600" disabled={disabled || sections.length === 1} onClick={() => onChange(sections.filter((_, j) => j !== i))}>
+              <Button variant="ghost" className="px-1.5 py-0.5 text-xs text-danger-text" disabled={disabled || sections.length === 1} onClick={() => onChange(sections.filter((_, j) => j !== i))}>
                 빼기
               </Button>
             </div>
@@ -167,12 +167,12 @@ function TemplateDialog({ kinds, initial, onClose, onSaved }: { kinds: ReportKin
           </div>
         )}
         {t && (
-          <div className="space-y-1.5 border-t border-slate-100 pt-3 dark:border-slate-800">
+          <div className="space-y-1.5 border-t border-border pt-3">
             <h4 className="text-sm font-semibold">DOCX 양식</h4>
             <p className="muted text-xs">회사 양식(.docx, 5MB 이하, 매크로 없음)을 올리면 DOCX로 내보낼 때 양식의 머리글·바닥글·글꼴을 유지하고 본문을 보고서 내용으로 채웁니다. PDF는 기본 형식 그대로입니다.</p>
             {t.docx_filename ? (
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <a href={templateFormUrl(t.id)} className="text-indigo-600 hover:underline dark:text-indigo-400">
+                <a href={templateFormUrl(t.id)} className="text-primary hover:underline">
                   {t.docx_filename}
                 </a>
                 <span className="muted text-xs">{Math.round((t.docx_size ?? 0) / 1024)}KB</span>
@@ -227,7 +227,7 @@ export default function ReportTemplatesPage() {
         description="보고서 종류별로 섹션 구성과 DOCX 양식을 정합니다. 공통 템플릿은 관리자가, 프로젝트 템플릿은 그 프로젝트의 PM·PL이 관리합니다."
         actions={
           <>
-            <Link href="/reports" className="text-sm text-indigo-600 hover:underline dark:text-indigo-400">
+            <Link href="/reports" className="text-sm text-primary hover:underline">
               ← 보고서
             </Link>
             <Button icon="plus" onClick={() => setOpen({ t: null })} disabled={!kinds.data}>
@@ -249,19 +249,19 @@ export default function ReportTemplatesPage() {
         {list.loading && !list.data && <Loading />}
         {list.data && rows.length === 0 && <EmptyState icon="report" title="만든 템플릿이 없습니다" description="템플릿이 없으면 보고서 종류의 기본 구성을 씁니다." />}
         {rows.length > 0 && (
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+          <ul className="divide-y divide-border">
             {rows.map((t) => (
               <li key={t.id} className="flex flex-wrap items-center gap-2 py-2 text-sm">
                 <button
                   type="button"
-                  className="min-w-0 flex-1 text-left hover:text-indigo-600 dark:hover:text-indigo-400"
+                  className="min-w-0 flex-1 text-left hover:text-primary"
                   onClick={() => void getTemplate(t.id).then((full) => setOpen({ t: full }))}
                 >
                   <b>{t.name}</b> <span className="muted text-xs">· {t.kind_label} · 섹션 {t.sections.length}개</span>
                 </button>
-                <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">{t.project_id ? "프로젝트" : "공통"}</Badge>
-                {t.docx_filename && <Badge className="bg-indigo-100 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300">DOCX 양식</Badge>}
-                {!t.active && <Badge className="bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400">사용 중지</Badge>}
+                <Badge className="bg-surface-muted text-foreground-secondary">{t.project_id ? "프로젝트" : "공통"}</Badge>
+                {t.docx_filename && <Badge className="bg-primary-subtle text-primary">DOCX 양식</Badge>}
+                {!t.active && <Badge className="bg-surface-muted text-muted-foreground">사용 중지</Badge>}
               </li>
             ))}
           </ul>

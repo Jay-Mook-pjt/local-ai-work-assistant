@@ -159,7 +159,7 @@ function NewReportForm({ projectId: fixed, onClose, onCreated }: Props) {
               <span className="muted">~</span>
               <input type="date" className="field w-auto" value={to} onChange={(e) => setPeriod([from, e.target.value])} aria-label="종료일" />
               {(["this_week", "last_week", "this_month", "last_month"] as const).map((p) => (
-                <button key={p} type="button" className="rounded border border-slate-300 px-2 py-1 text-xs hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800" onClick={() => setPeriod(presetPeriod(p))}>
+                <button key={p} type="button" className="rounded border border-border-strong px-2 py-1 text-xs hover:bg-surface-muted" onClick={() => setPeriod(presetPeriod(p))}>
                   {{ this_week: "이번 주", last_week: "지난주", this_month: "이번 달", last_month: "지난달" }[p]}
                 </button>
               ))}

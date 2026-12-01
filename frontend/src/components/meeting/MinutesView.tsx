@@ -27,7 +27,7 @@ function None() {
 export function TimeLink({ ts, onJump }: { ts: string; onJump?: (ts: string) => void }) {
   if (!ts || ts === UNKNOWN) return <MaybeUnknown value={UNKNOWN} />;
   return (
-    <button type="button" onClick={() => onJump?.(ts)} className="font-mono text-xs text-indigo-600 hover:underline dark:text-indigo-400" title="전사문에서 보기">
+    <button type="button" onClick={() => onJump?.(ts)} className="font-mono text-xs text-primary hover:underline" title="전사문에서 보기">
       {ts}
     </button>
   );
@@ -36,7 +36,7 @@ export function TimeLink({ ts, onJump }: { ts: string; onJump?: (ts: string) => 
 function Evidence({ text, ts, onJump }: { text: string; ts: string; onJump?: (ts: string) => void }) {
   if (!text) return null;
   return (
-    <blockquote className="muted mt-1.5 border-l-2 border-slate-300 pl-3 text-xs dark:border-slate-700">
+    <blockquote className="muted mt-1.5 border-l-2 border-border-strong pl-3 text-xs">
       &ldquo;{text}&rdquo; <TimeLink ts={ts} onJump={onJump} />
     </blockquote>
   );
@@ -45,7 +45,7 @@ function Evidence({ text, ts, onJump }: { text: string; ts: string; onJump?: (ts
 function ReviewNotes({ notes, edited }: { notes: string[]; edited: boolean }) {
   if (!notes.length) return null;
   return (
-    <details className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200" open={!edited}>
+    <details className="rounded-lg border border-warning/30 bg-warning-subtle px-4 py-3 text-sm text-warning-text" open={!edited}>
       <summary className="cursor-pointer font-medium">검토가 필요한 항목 {notes.length}개 — AI 결과를 전사문과 대조해 자동으로 표시했습니다</summary>
       <ul className="mt-2 list-disc space-y-1 pl-5 text-xs">
         {notes.map((n, i) => (
@@ -100,7 +100,7 @@ export function MinutesView({ meeting, minutes, onJump }: { meeting: Meeting; mi
             </ol>
           </dd>
         </dl>
-        <p className="mt-3 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+        <p className="mt-3 rounded-lg bg-surface-muted p-3">
           <RefText text={minutes.meeting_summary} refs={refs} />
         </p>
       </Section>
@@ -117,7 +117,7 @@ export function MinutesView({ meeting, minutes, onJump }: { meeting: Meeting; mi
         {minutes.discussion_items.length ? (
           <ul className="space-y-3">
             {minutes.discussion_items.map((d, i) => (
-              <li key={i} className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+              <li key={i} className="rounded-lg border border-border p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-medium">{d.topic}</p>
                   <span className="muted text-xs">
@@ -127,7 +127,7 @@ export function MinutesView({ meeting, minutes, onJump }: { meeting: Meeting; mi
                 <p className="mt-1">{d.content && d.content !== UNKNOWN ? <RefText text={d.content} refs={refs} /> : <MaybeUnknown value={d.content} />}</p>
                 {links.has(i) && (
                   <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="text-indigo-700 dark:text-indigo-300">이전 회의와 연결</span>
+                    <span className="text-primary">이전 회의와 연결</span>
                     {links.get(i)!.map((r) => (
                       <SourceChip key={r.ref} s={r} />
                     ))}
@@ -160,7 +160,7 @@ export function MinutesView({ meeting, minutes, onJump }: { meeting: Meeting; mi
         {minutes.action_items.length ? (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[36rem] text-left text-sm">
-              <thead className="muted border-b border-slate-200 text-xs dark:border-slate-800">
+              <thead className="muted border-b border-border text-xs">
                 <tr>
                   <th className="py-2 pr-3 font-medium">업무</th>
                   <th className="py-2 pr-3 font-medium">담당자</th>
@@ -168,14 +168,14 @@ export function MinutesView({ meeting, minutes, onJump }: { meeting: Meeting; mi
                   <th className="py-2 font-medium">상태</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              <tbody className="divide-y divide-border">
                 {minutes.action_items.map((a) => (
                   <tr key={a.id} className="align-top">
                     <td className="py-2.5 pr-3">
                       {a.task}
                       {a.related_action_item_id && (
                         <span className="mt-1 flex flex-wrap items-center gap-1.5 text-xs">
-                          <span className="text-indigo-700 dark:text-indigo-300">이전 업무를 이어서</span>
+                          <span className="text-primary">이전 업무를 이어서</span>
                           {originOf.get(a.related_action_item_id) ? (
                             <SourceChip s={originOf.get(a.related_action_item_id)!} />
                           ) : a.source_meeting_id ? (

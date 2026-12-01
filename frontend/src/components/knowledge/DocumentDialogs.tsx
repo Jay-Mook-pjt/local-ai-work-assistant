@@ -12,10 +12,10 @@ import { listProjectMeetings } from "@/services/projects";
 import type { KnowledgeDocument, TextStatus } from "@/types/knowledge";
 
 const STATUS_TONE: Record<TextStatus, string> = {
-  PENDING: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
-  EXTRACTED: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
-  NO_TEXT: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  FAILED: "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300",
+  PENDING: "bg-surface-muted text-foreground-secondary",
+  EXTRACTED: "bg-success-subtle text-success-text",
+  NO_TEXT: "bg-warning-subtle text-warning-text",
+  FAILED: "bg-danger-subtle text-danger-text",
 };
 
 export function TextStatusBadge({ status }: { status: TextStatus }) {
@@ -95,7 +95,7 @@ function UploadForm({ projectId: fixedProject, onClose, onUploaded }: UploadProp
             id="doc-file"
             type="file"
             accept={ACCEPT}
-            className="field file:mr-3 file:rounded file:border-0 file:bg-slate-100 file:px-2 file:py-1 file:text-sm dark:file:bg-slate-800"
+            className="field file:mr-3 file:rounded file:border-0 file:bg-surface-muted file:px-2 file:py-1 file:text-sm"
             onChange={(e) => {
               const f = e.target.files?.[0] ?? null;
               setFile(f);
@@ -174,7 +174,7 @@ function DocumentDetail({ id, focusChunk, onClose, onChanged }: DetailProps) {
       footer={
         <>
           {data && (
-            <a href={downloadUrl(data.id)} className="mr-auto self-center text-sm text-indigo-600 hover:underline dark:text-indigo-400">
+            <a href={downloadUrl(data.id)} className="mr-auto self-center text-sm text-primary hover:underline">
               원본 내려받기
             </a>
           )}
@@ -225,7 +225,7 @@ function DocumentDetail({ id, focusChunk, onClose, onChanged }: DetailProps) {
                     ref={(el) => {
                       if (el && c.id === focusChunk) el.scrollIntoView({ block: "center" });
                     }}
-                    className={`rounded-lg border px-3 py-2 text-sm ${c.id === focusChunk ? "border-indigo-400 bg-indigo-50/60 dark:border-indigo-500/60 dark:bg-indigo-500/10" : "border-slate-200 dark:border-slate-800"}`}
+                    className={`rounded-lg border px-3 py-2 text-sm ${c.id === focusChunk ? "border-primary bg-primary-subtle/60" : "border-border"}`}
                   >
                     <p className="muted mb-1 text-xs font-medium">{c.location_label}</p>
                     <p className="break-words whitespace-pre-wrap">{c.text}</p>

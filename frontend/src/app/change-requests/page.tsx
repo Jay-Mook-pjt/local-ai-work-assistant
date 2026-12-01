@@ -19,7 +19,7 @@ export default function ChangeRequestsPage() {
   const name = (pid: string) => {
     const p = projects.data?.find((x) => x.id === pid);
     return (
-      <Link href={`/projects/${pid}?tab=changes`} className="hover:text-indigo-600">
+      <Link href={`/projects/${pid}?tab=changes`} className="hover:text-primary">
         {p ? p.project_code : "…"}
       </Link>
     );

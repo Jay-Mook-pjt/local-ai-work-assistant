@@ -9,11 +9,11 @@ import { createProject, deleteProject, getDeletePreview, updateProject } from "@
 import { PROJECT_STATUSES, type Project, type ProjectDeletePreview, type ProjectInput, type ProjectStatus } from "@/types/project";
 
 const STATUS_COLORS: Record<ProjectStatus, string> = {
-  PLANNED: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
-  IN_PROGRESS: "bg-indigo-100 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300",
-  ON_HOLD: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  COMPLETED: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
-  ARCHIVED: "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300",
+  PLANNED: "bg-surface-muted text-foreground-secondary",
+  IN_PROGRESS: "bg-primary-subtle text-primary",
+  ON_HOLD: "bg-warning-subtle text-warning-text",
+  COMPLETED: "bg-success-subtle text-success-text",
+  ARCHIVED: "bg-surface-muted text-foreground-secondary",
 };
 
 export function ProjectStatusBadge({ status }: { status: ProjectStatus }) {
@@ -39,13 +39,13 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
         e.preventDefault();
         onClose();
       }}
-      className={`card m-auto max-h-[90vh] p-0 text-slate-900 backdrop:bg-black/40 dark:text-slate-100 ${wide ? "w-[min(94vw,40rem)]" : "w-[min(92vw,30rem)]"}`}
+      className={`card m-auto max-h-[90vh] p-0 text-foreground backdrop:bg-overlay ${wide ? "w-[min(94vw,40rem)]" : "w-[min(92vw,30rem)]"}`}
     >
-      <div className="border-b border-slate-200 px-5 py-3.5 dark:border-slate-800">
+      <div className="border-b border-border px-5 py-3.5">
         <h3 className="text-base font-semibold">{title}</h3>
       </div>
       <div className="max-h-[65vh] overflow-y-auto p-5">{children}</div>
-      <div className="flex justify-end gap-2 border-t border-slate-200 px-5 py-3 dark:border-slate-800">{footer}</div>
+      <div className="flex justify-end gap-2 border-t border-border px-5 py-3">{footer}</div>
     </dialog>
   );
 }
@@ -229,11 +229,11 @@ function RemoveProject({ project, onClose, onDone }: RemoveProps) {
         )}
         {preview?.blocked_reason && <Alert tone="warning">{preview.blocked_reason}</Alert>}
         {preview && (
-          <ul className="space-y-1 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/60">
+          <ul className="space-y-1 rounded-lg bg-surface-muted p-3">
             <li>연결 해제되는 회의: {preview.meetings_unlinked}건 (보존)</li>
             {!!preview.documents_unlinked && <li>연결 해제되는 업무 문서: {preview.documents_unlinked}건 (보존, 검색에서 제외)</li>}
             <li>연결 해제되는 후속 업무: {preview.action_items_unlinked}건 (보존)</li>
-            <li className="text-red-700 dark:text-red-400">
+            <li className="text-danger-text">
               삭제되는 프로젝트 기록: 결정사항 {preview.decisions_deleted} · 이슈 {preview.issues_deleted} · 회의 관계 {preview.relations_deleted} · 프로젝트 메모리 {preview.memories_deleted}
             </li>
           </ul>

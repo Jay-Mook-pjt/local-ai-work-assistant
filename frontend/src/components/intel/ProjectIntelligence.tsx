@@ -30,7 +30,7 @@ function Title({ children, basis }: { children: ReactNode; basis?: Basis }) {
 
 function More({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <Link href={href} className="text-xs text-indigo-600 hover:underline dark:text-indigo-400">
+    <Link href={href} className="text-xs text-primary hover:underline">
       {children}
     </Link>
   );
@@ -38,7 +38,7 @@ function More({ href, children }: { href: string; children: ReactNode }) {
 
 function Stat({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: string }) {
   return (
-    <div className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+    <div className="rounded-lg border border-border p-3">
       <p className="muted text-xs">{label}</p>
       <p className={cx("mt-1 text-xl font-semibold tabular-nums", tone)}>{value}</p>
       {sub && <p className="muted mt-0.5 text-xs">{sub}</p>}
@@ -50,7 +50,7 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="muted text-sm">{children}</p>;
 }
 
-const list = "divide-y divide-slate-200 dark:divide-slate-800";
+const list = "divide-y divide-border";
 
 function Body({ d, id }: { d: ProjectIntelligence; id: string }) {
   const p = d.progress;
@@ -70,7 +70,7 @@ function Body({ d, id }: { d: ProjectIntelligence; id: string }) {
           value={percent(p.completion_rate)}
           sub={p.counted_tasks ? `완료 ${p.completed} / ${p.counted_tasks}건 (취소 제외)` : "업무 없음"}
         />
-        <Stat label="미완료 · 지연" value={`${t.open} · ${t.overdue}`} sub={`전체 ${t.total}건`} tone={t.overdue ? "text-red-700 dark:text-red-400" : undefined} />
+        <Stat label="미완료 · 지연" value={`${t.open} · ${t.overdue}`} sub={`전체 ${t.total}건`} tone={t.overdue ? "text-danger-text" : undefined} />
         <Stat
           label="프로젝트 기간"
           value={p.period ? remainingLabel(p.period.remaining_days) : "-"}
@@ -103,10 +103,10 @@ function Body({ d, id }: { d: ProjectIntelligence; id: string }) {
             </ul>
           )}
           {r.summary && (
-            <div className="mt-3 rounded-lg border border-violet-200 bg-violet-50/50 p-2.5 text-sm dark:border-violet-500/30 dark:bg-violet-500/5">
+            <div className="mt-3 rounded-lg border border-ai/30 bg-ai-subtle/50 p-2.5 text-sm">
               <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold">
                 AI 요약 <BasisTag basis="AI" />
-                {r.summary.stale && <span className="font-normal text-amber-700 dark:text-amber-400">신호가 바뀌어 최신이 아닙니다</span>}
+                {r.summary.stale && <span className="font-normal text-warning-text">신호가 바뀌어 최신이 아닙니다</span>}
               </p>
               <p className="break-words">{r.summary.text}</p>
             </div>
@@ -120,7 +120,7 @@ function Body({ d, id }: { d: ProjectIntelligence; id: string }) {
           {p.next_meeting && (
             <p className="mb-2 text-sm">
               다음 회의:{" "}
-              <Link href={`/meetings/${p.next_meeting.id}`} className="font-medium hover:text-indigo-600">
+              <Link href={`/meetings/${p.next_meeting.id}`} className="font-medium hover:text-primary">
                 {p.next_meeting.date} {p.next_meeting.title}
               </Link>
             </p>
@@ -134,7 +134,7 @@ function Body({ d, id }: { d: ProjectIntelligence; id: string }) {
                   <p className="break-words">{c.text}</p>
                   <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs">
                     <BasisTag basis={c.basis} />
-                    <Link href={c.link} className="muted hover:text-indigo-600">
+                    <Link href={c.link} className="muted hover:text-primary">
                       {c.source_label}
                       {c.date && ` · ${c.date}`}
                     </Link>
@@ -148,7 +148,7 @@ function Body({ d, id }: { d: ProjectIntelligence; id: string }) {
         <Card title={<Title basis="RECORD">업무 현황</Title>} action={<More href={tasksHref}>업무 화면</More>}>
           <dl className="grid grid-cols-3 gap-2 text-center text-sm sm:grid-cols-5">
             {(Object.keys(DISPLAY_STATUS_LABEL) as DisplayStatus[]).map((s) => (
-              <div key={s} className="rounded-md bg-slate-50 py-2 dark:bg-slate-800/50">
+              <div key={s} className="rounded-md bg-surface-muted py-2">
                 <dt className="muted text-xs">{DISPLAY_STATUS_LABEL[s]}</dt>
                 <dd className="font-semibold tabular-nums">{t.by_status[s] ?? 0}</dd>
               </div>
@@ -168,7 +168,7 @@ function Body({ d, id }: { d: ProjectIntelligence; id: string }) {
                     <p className="break-words">{x.task}</p>
                     <p className="muted text-xs">
                       {x.assignee} · 마감 {x.due_date ?? x.deadline} ·{" "}
-                      <Link href={`/meetings/${x.meeting_id}`} className="hover:text-indigo-600">
+                      <Link href={`/meetings/${x.meeting_id}`} className="hover:text-primary">
                         {x.meeting_date} 회의
                       </Link>
                     </p>
@@ -188,12 +188,12 @@ function Body({ d, id }: { d: ProjectIntelligence; id: string }) {
                 <li key={i} className="py-2 text-sm">
                   <p className="flex flex-wrap items-center gap-1.5">
                     <span className="font-medium break-words">{x.subject}</span>
-                    <Badge className="bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300">{x.count}회 회의</Badge>
-                    {x.resolved && <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">해결됨</Badge>}
+                    <Badge className="bg-info-subtle text-info-text">{x.count}회 회의</Badge>
+                    {x.resolved && <Badge className="bg-success-subtle text-success-text">해결됨</Badge>}
                   </p>
                   <p className="muted mt-0.5 flex flex-wrap gap-x-2 text-xs">
                     {x.meetings.map((m) => (
-                      <Link key={m.id} href={`/meetings/${m.id}`} className="hover:text-indigo-600">
+                      <Link key={m.id} href={`/meetings/${m.id}`} className="hover:text-primary">
                         {m.date}
                       </Link>
                     ))}
@@ -219,8 +219,8 @@ function Body({ d, id }: { d: ProjectIntelligence; id: string }) {
                     <Badge
                       className={
                         e.kind === "CONFLICT"
-                          ? "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300"
-                          : "bg-violet-100 text-violet-800 dark:bg-violet-500/15 dark:text-violet-300"
+                          ? "bg-danger-subtle text-danger-text"
+                          : "bg-ai-subtle text-ai-text"
                       }
                     >
                       {e.kind === "CONFLICT" ? "충돌" : "변경"}
@@ -229,7 +229,7 @@ function Body({ d, id }: { d: ProjectIntelligence; id: string }) {
                       {e.date} · {e.what.join("·")} · 현재 {e.state_label}
                     </span>
                   </p>
-                  {e.from && <p className="muted mt-0.5 break-words line-through decoration-slate-400">{e.from}</p>}
+                  {e.from && <p className="muted mt-0.5 break-words line-through decoration-muted-foreground">{e.from}</p>}
                   <p className="break-words">{e.to}</p>
                 </li>
               ))}
@@ -243,7 +243,7 @@ function Body({ d, id }: { d: ProjectIntelligence; id: string }) {
           ) : (
             <>
               {d.schedule_changes.unconfirmed > 0 && (
-                <p className="mb-1 text-xs text-amber-700 dark:text-amber-400">상대 표현이라 날짜 확인이 필요한 변경 {d.schedule_changes.unconfirmed}건</p>
+                <p className="mb-1 text-xs text-warning-text">상대 표현이라 날짜 확인이 필요한 변경 {d.schedule_changes.unconfirmed}건</p>
               )}
               <ul className={list}>
                 {d.schedule_changes.items.map((x, i) => (
@@ -273,7 +273,7 @@ function Body({ d, id }: { d: ProjectIntelligence; id: string }) {
               {d.recent_meetings.map((m) => (
                 <li key={m.id} className="py-2 text-sm">
                   <p className="flex flex-wrap items-center gap-x-2">
-                    <Link href={`/meetings/${m.id}`} className="font-medium hover:text-indigo-600">
+                    <Link href={`/meetings/${m.id}`} className="font-medium hover:text-primary">
                       {m.date} {m.title}
                     </Link>
                     <span className="muted text-xs">

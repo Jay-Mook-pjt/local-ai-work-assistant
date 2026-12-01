@@ -146,7 +146,7 @@ function EditorForm({ source, draft }: { source: { kind: MailKind; report_id?: s
                     <label className="flex items-center gap-2 text-sm">
                       <input
                         type="checkbox"
-                        className="h-4 w-4 accent-indigo-600"
+                        className="h-4 w-4 accent-primary"
                         checked={files.includes(a.key)}
                         onChange={(e) => setFiles(e.target.checked ? [...files, a.key] : files.filter((k) => k !== a.key))}
                       />
@@ -188,7 +188,7 @@ function EditorForm({ source, draft }: { source: { kind: MailKind; report_id?: s
             <dt className="muted">첨부</dt>
             <dd className="break-words">{preview.attachments.length ? preview.attachments.map((a) => a.name).join(", ") : "없음"}</dd>
           </dl>
-          <pre className="max-h-96 overflow-auto rounded-lg border border-slate-200 bg-slate-50 p-4 font-sans text-sm whitespace-pre-wrap dark:border-slate-800 dark:bg-slate-800/50">{preview.body}</pre>
+          <pre className="max-h-96 overflow-auto rounded-lg border border-border bg-surface-muted p-4 font-sans text-sm whitespace-pre-wrap">{preview.body}</pre>
           <div className="flex flex-wrap gap-2">
             <Button icon="mail" onClick={() => setConfirm(true)} disabled={!preview.smtp_ready}>
               발송
@@ -266,7 +266,7 @@ function ContactForm({ initial, onSaved, onCancel }: { initial?: Contact; onSave
           </Button>
         )}
       </div>
-      {error && <p className="text-xs text-red-600 md:col-span-5 dark:text-red-400">{error}</p>}
+      {error && <p className="text-xs text-danger-text md:col-span-5">{error}</p>}
     </form>
   );
 }
@@ -287,7 +287,7 @@ function Contacts() {
         {error && <Alert title="연락처를 불러오지 못했습니다.">{error.message}</Alert>}
         {!data && !error && <Loading />}
         {data && !data.length && <EmptyState icon="mail" title="연락처가 없습니다." description="자주 보내는 사람을 등록해 두면 메일을 쓸 때 골라 넣을 수 있습니다." />}
-        <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+        <ul className="divide-y divide-border">
           {data?.map((c) =>
             editing === c.id ? (
               <li key={c.id} className="py-3">
@@ -304,10 +304,10 @@ function Contacts() {
                   </p>
                 </div>
                 <div className="flex gap-1">
-                  <button type="button" className="rounded p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800" onClick={() => setEditing(c.id)} aria-label={`${c.name} 수정`}>
+                  <button type="button" className="rounded p-1.5 text-muted-foreground hover:bg-surface-muted" onClick={() => setEditing(c.id)} aria-label={`${c.name} 수정`}>
                     <Icon name="edit" />
                   </button>
-                  <button type="button" className="rounded p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10" onClick={() => setRemoving(c)} aria-label={`${c.name} 삭제`}>
+                  <button type="button" className="rounded p-1.5 text-muted-foreground hover:bg-danger-subtle hover:text-danger-text" onClick={() => setRemoving(c)} aria-label={`${c.name} 삭제`}>
                     <Icon name="trash" />
                   </button>
                 </div>
@@ -365,16 +365,16 @@ function History() {
       {error && <Alert title="발송 이력을 불러오지 못했습니다.">{error.message}</Alert>}
       {!data && !error && <Loading />}
       {data && !data.length && <EmptyState icon="mail" title="발송 이력이 없습니다." />}
-      <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+      <ul className="divide-y divide-border">
         {data?.map((h) => (
           <li key={`${h.kind}-${h.id}`} className="py-2.5 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">{KIND_LABEL[h.kind]}</Badge>
+              <Badge className="bg-surface-muted text-foreground-secondary">{KIND_LABEL[h.kind]}</Badge>
               <span className="font-medium break-words">{h.subject}</span>
               {h.status === "SENT" ? (
-                <Badge className="bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">발송됨</Badge>
+                <Badge className="bg-success-subtle text-success-text">발송됨</Badge>
               ) : (
-                <Badge className="bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300">실패</Badge>
+                <Badge className="bg-danger-subtle text-danger-text">실패</Badge>
               )}
             </div>
             <p className="muted mt-0.5 text-xs break-words">
@@ -385,7 +385,7 @@ function History() {
               {h.meeting_id && (
                 <>
                   {" · "}
-                  <Link href={`/meetings/${h.meeting_id}`} className="hover:text-indigo-600">
+                  <Link href={`/meetings/${h.meeting_id}`} className="hover:text-primary">
                     {h.source_title}
                   </Link>
                 </>
@@ -393,13 +393,13 @@ function History() {
               {h.report_id && (
                 <>
                   {" · "}
-                  <Link href={`/reports/${h.report_id}`} className="hover:text-indigo-600">
+                  <Link href={`/reports/${h.report_id}`} className="hover:text-primary">
                     {h.source_title}
                   </Link>
                 </>
               )}
             </p>
-            {h.error && <p className="mt-0.5 text-xs text-red-600 dark:text-red-400">{h.error}</p>}
+            {h.error && <p className="mt-0.5 text-xs text-danger-text">{h.error}</p>}
           </li>
         ))}
       </ul>

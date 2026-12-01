@@ -43,20 +43,20 @@ export function SystemStatus() {
   };
 
   return (
-    <section className="card p-5">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-sm font-semibold">시스템 상태</h2>
+    <section className="card min-w-0 p-4">
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <h2 className="text-body font-semibold">시스템 상태</h2>
         <button
           onClick={load}
           disabled={loading}
-          className="text-sm rounded-md border border-slate-300 dark:border-slate-700 px-3 py-1 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+          className="text-sm rounded-md border border-border-strong px-3 py-1 hover:bg-surface-muted disabled:opacity-50"
         >
           {loading ? "확인 중…" : "다시 확인"}
         </button>
       </div>
 
       {error && (
-        <p className="text-sm text-red-600 dark:text-red-400">
+        <p className="text-sm text-danger-text">
           Backend에 연결할 수 없습니다: {error}
         </p>
       )}
@@ -65,10 +65,10 @@ export function SystemStatus() {
         <ul className="space-y-3">
           {Object.entries(data.components).map(([key, c]) => (
             <li key={key} className="flex items-start gap-3">
-              <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${c.ok ? "bg-emerald-500" : "bg-red-500"}`} />
-              <div className="text-sm">
+              <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${c.ok ? "bg-success" : "bg-danger"}`} />
+              <div className="min-w-0 text-small">
                 <div className="font-medium">{LABELS[key] ?? key}</div>
-                <div className="muted">
+                <div className="muted break-all">
                   {[c.version && `v${c.version}`, c.latency_ms != null && `${c.latency_ms}ms`, c.detail]
                     .filter(Boolean)
                     .join(" · ") || (c.ok ? "정상" : "오류")}

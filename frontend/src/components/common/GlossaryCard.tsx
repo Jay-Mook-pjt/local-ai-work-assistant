@@ -48,7 +48,7 @@ export function GlossaryCard() {
       </p>
 
       {data && data.length > 0 ? (
-        <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+        <ul className="divide-y divide-border rounded-lg border border-border">
           {data.map((t) => (
             <li key={t.id} className="flex items-start gap-3 px-3 py-2.5">
               <div className="min-w-0 flex-1">
@@ -58,12 +58,12 @@ export function GlossaryCard() {
               </div>
               <button
                 onClick={() => setDraft({ id: t.id, term: t.term, description: t.description, aliases: t.aliases.join(", ") })}
-                className="rounded p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+                className="rounded p-1.5 text-muted-foreground hover:bg-surface-muted"
                 aria-label={`${t.term} 수정`}
               >
                 <Icon name="edit" className="h-4 w-4" />
               </button>
-              <button onClick={() => setToDelete(t)} className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10" aria-label={`${t.term} 삭제`}>
+              <button onClick={() => setToDelete(t)} className="rounded p-1.5 text-muted-foreground hover:bg-danger-subtle hover:text-danger-text" aria-label={`${t.term} 삭제`}>
                 <Icon name="trash" className="h-4 w-4" />
               </button>
             </li>
@@ -74,7 +74,7 @@ export function GlossaryCard() {
       )}
 
       {draft ? (
-        <div className="space-y-2 rounded-lg border border-indigo-200 p-3 dark:border-indigo-500/30">
+        <div className="space-y-2 rounded-lg border border-primary/40 p-3">
           <input className="field" placeholder="용어 (예: RPA)" value={draft.term} onChange={(e) => setDraft({ ...draft, term: e.target.value })} maxLength={100} aria-label="용어" />
           <textarea className="field min-h-16" placeholder="뜻 (예: 서버·개발도구·수행봇으로 구성된 온프레미스 업무 자동화)" value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} maxLength={1000} aria-label="뜻" />
           <input className="field" placeholder="음성 인식이 잘못 적는 표기 (쉼표로 구분, 선택)" value={draft.aliases} onChange={(e) => setDraft({ ...draft, aliases: e.target.value })} aria-label="잘못 인식되는 표기" />

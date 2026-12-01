@@ -58,7 +58,7 @@ export function HistoricalContextCard({ ctx }: { ctx: HistoricalContext | null |
           <ul className="space-y-1.5">
             {ctx.related_meetings.map((m) => (
               <li key={m.meeting_id}>
-                <Link href={`/meetings/${m.meeting_id}`} className="hover:text-indigo-600 dark:hover:text-indigo-400">
+                <Link href={`/meetings/${m.meeting_id}`} className="hover:text-primary">
                   <span className="muted tabular-nums">{formatDate(m.meeting_date)}</span> {m.meeting_title}
                 </Link>
                 <p className="muted text-xs">{m.relevance_reason}</p>
@@ -67,14 +67,14 @@ export function HistoricalContextCard({ ctx }: { ctx: HistoricalContext | null |
           </ul>
           {ctx.references.length > 0 && (
             <details>
-              <summary className="cursor-pointer text-xs font-medium text-indigo-600 dark:text-indigo-400">AI에 전달한 과거 기록 {ctx.references.length}건 보기 (회의록의 [P#] 번호)</summary>
+              <summary className="cursor-pointer text-xs font-medium text-primary">AI에 전달한 과거 기록 {ctx.references.length}건 보기 (회의록의 [P#] 번호)</summary>
               <ul className="mt-2 space-y-2">
                 {ctx.references.map((r) => (
-                  <li key={r.ref} id={`ref-${r.ref}`} className="rounded-lg border border-slate-200 p-2.5 dark:border-slate-800">
+                  <li key={r.ref} id={`ref-${r.ref}`} className="rounded-lg border border-border p-2.5">
                     <p className="text-xs">
-                      <span className="mr-1.5 font-mono font-semibold text-indigo-700 dark:text-indigo-300">[{r.ref}]</span>
-                      <Badge className="bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">{SOURCE_LABEL[r.source_type] ?? r.source_type}</Badge>{" "}
-                      <Link href={`/meetings/${r.meeting_id}`} className="muted hover:text-indigo-600">
+                      <span className="mr-1.5 font-mono font-semibold text-primary">[{r.ref}]</span>
+                      <Badge className="bg-surface-muted text-foreground-secondary">{SOURCE_LABEL[r.source_type] ?? r.source_type}</Badge>{" "}
+                      <Link href={`/meetings/${r.meeting_id}`} className="muted hover:text-primary">
                         {formatDate(r.meeting_date)} {r.meeting_title}
                         {r.timestamp && r.timestamp !== "미확인" ? ` [${r.timestamp}]` : ""}
                       </Link>
@@ -100,9 +100,9 @@ function ProposalRow({ p, busy, onAnswer }: { p: MemoryProposal; busy: boolean; 
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(p.content);
   return (
-    <li className="rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+    <li className="rounded-lg border border-border p-3">
       <div className="mb-1.5 flex flex-wrap items-center gap-2">
-        <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">
+        <Badge className="bg-warning-subtle text-warning-text">
           {p.kind === "TASK_ASSIGNEE" || p.kind === "TASK_DUE" ? "규칙 제안" : "AI 제안"} · {KIND_LABEL[p.kind]}
         </Badge>
         {p.timestamp && p.timestamp !== "미확인" && <span className="muted font-mono text-xs">[{p.timestamp}]</span>}
@@ -110,7 +110,7 @@ function ProposalRow({ p, busy, onAnswer }: { p: MemoryProposal; busy: boolean; 
       {p.target && (
         <p className="muted mb-1 text-xs">
           대상:{" "}
-          <Link href={`/meetings/${p.target.meeting_id}`} className="underline hover:text-indigo-600">
+          <Link href={`/meetings/${p.target.meeting_id}`} className="underline hover:text-primary">
             {formatDate(p.target.meeting_date)} {p.target.meeting_title}
           </Link>
         </p>
@@ -160,7 +160,7 @@ function ProposalRow({ p, busy, onAnswer }: { p: MemoryProposal; busy: boolean; 
       )}
       {p.evidence && <p className="muted mt-1 text-xs">{p.target ? "이번 회의 근거" : "근거"}: “{p.evidence}”</p>}
       {p.similar_confirmed.length > 0 && (
-        <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-400">
+        <p className="mt-1.5 text-xs text-warning-text">
           이미 확정된 비슷한 기록이 있습니다:{" "}
           {p.similar_confirmed.map((s) => (
             <Link key={s.record_id} href={`/meetings/${s.meeting_id}`} className="underline">
@@ -260,9 +260,9 @@ export function ProjectMemoryPanel({ meetingId, projectName }: { meetingId: stri
             {data.confirmed.length ? (
               <ul className="space-y-2">
                 {data.confirmed.map((c) => (
-                  <li key={c.id} className="flex items-start justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 text-sm dark:border-emerald-500/30 dark:bg-emerald-500/5">
+                  <li key={c.id} className="flex items-start justify-between gap-3 rounded-lg border border-success/30 bg-success-subtle/50 p-3 text-sm">
                     <div>
-                      <Badge className="mb-1 bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">확정 · {KIND_LABEL[c.kind]}</Badge>
+                      <Badge className="mb-1 bg-success-subtle text-success-text">확정 · {KIND_LABEL[c.kind]}</Badge>
                       <p className="whitespace-pre-wrap">{c.content}</p>
                     </div>
                     <Button variant="ghost" className="shrink-0 px-2 py-1 text-xs" disabled={busy} onClick={() => void run(() => revokeMemoryRecord(meetingId, c.id))}>

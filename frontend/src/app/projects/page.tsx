@@ -1,10 +1,27 @@
 "use client";
 
-import Link from "next/link";
+// PHASE 5: project list on the design-system DataTable (sort, column choice, row → project). Same API and filters
+// as before (GET /api/projects?q=&status=), same create / edit / archive-or-delete dialogs.
+
+import { Archive, MoreHorizontal, Pencil, Plus } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useDeferredValue, useState } from "react";
-import { Icon } from "@/components/common/Icon";
-import { Alert, Button, Card, EmptyState, Loading, PageHeader } from "@/components/common/ui";
 import { ProjectFormDialog, ProjectStatusBadge, RemoveProjectDialog } from "@/components/project/ProjectDialogs";
+import {
+  Button,
+  DataTable,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  IconButton,
+  NativeSelect,
+  PageHeader,
+  SearchBar,
+  cn,
+  notify,
+  type ColumnDef,
+} from "@/components/ui";
 import { useAsync } from "@/hooks/useAsync";
 import { formatDate } from "@/lib/format";
 import { PROJECT_STATUS_LABEL } from "@/lib/project";
@@ -14,14 +31,98 @@ import { PROJECT_STATUSES, type Project, type ProjectFilters } from "@/types/pro
 type StatusFilter = NonNullable<ProjectFilters["status"]>;
 
 export default function ProjectsPage() {
+  const router = useRouter();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState<StatusFilter>("ACTIVE");
   const deferredQ = useDeferredValue(q);
   const { data, error, loading, reload } = useAsync(() => listProjects({ q: deferredQ, status }), [deferredQ, status]);
   const [editing, setEditing] = useState<Project | "new" | null>(null);
   const [removing, setRemoving] = useState<Project | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const filtered = !!q || status !== "ACTIVE";
+
+  const columns: ColumnDef<Project, unknown>[] = [
+    {
+      id: "name",
+      header: "프로젝트",
+      accessorFn: (p) => p.name,
+      cell: (c) => {
+        const p = c.row.original;
+        return (
+          <div className="min-w-0 py-1.5">
+            <p className="flex items-center gap-2">
+              <span className="truncate font-medium">{p.name}</span>
+              <span className="shrink-0 font-mono text-caption text-muted-foreground">{p.project_code}</span>
+            </p>
+            {p.description && <p className="line-clamp-1 text-caption text-muted-foreground">{p.description}</p>}
+          </div>
+        );
+      },
+    },
+    { id: "customer", header: "고객사", accessorFn: (p) => p.customer_name || "", meta: { hideable: true }, cell: (c) => (c.getValue() as string) || <span className="text-muted-foreground">–</span> },
+    { id: "status", header: "상태", accessorFn: (p) => p.status, cell: (c) => <ProjectStatusBadge status={c.row.original.status} /> },
+    { id: "meetings", header: "회의록", accessorFn: (p) => p.meeting_count, meta: { numeric: true } },
+    {
+      id: "open",
+      header: "미완료 업무",
+      accessorFn: (p) => p.open_action_count,
+      meta: { numeric: true },
+      cell: (c) => <span className={cn(c.row.original.open_action_count > 0 && "font-semibold text-warning-text")}>{c.row.original.open_action_count}</span>,
+    },
+    {
+      id: "last",
+      header: "최근 회의",
+      accessorFn: (p) => p.last_meeting_date ?? "",
+      meta: { numeric: true },
+      cell: (c) => (c.row.original.last_meeting_date ? formatDate(c.row.original.last_meeting_date) : <span className="text-muted-foreground">–</span>),
+    },
+    {
+      id: "period",
+      header: "기간",
+      accessorFn: (p) => p.end_date ?? "",
+      meta: { hideable: true, defaultHidden: true },
+      cell: (c) => {
+        const p = c.row.original;
+        return p.start_date || p.end_date ? (
+          <span className="tabular whitespace-nowrap">
+            {p.start_date ? formatDate(p.start_date) : "?"} – {p.end_date ? formatDate(p.end_date) : "?"}
+          </span>
+        ) : (
+          <span className="text-muted-foreground">–</span>
+        );
+      },
+    },
+    {
+      id: "actions",
+      header: "",
+      enableSorting: false,
+      enableHiding: false,
+      meta: { width: "48px", align: "right" },
+      cell: (c) => {
+        const p = c.row.original;
+        return (
+          <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton label={`${p.name} 메뉴`} size="icon-sm">
+                  <MoreHorizontal />
+                </IconButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuItem onSelect={() => setEditing(p)}>
+                  <Pencil />
+                  수정
+                </DropdownMenuItem>
+                <DropdownMenuItem danger onSelect={() => setRemoving(p)}>
+                  <Archive />
+                  보관 · 삭제
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        );
+      },
+    },
+  ];
 
   return (
     <>
@@ -29,101 +130,57 @@ export default function ProjectsPage() {
         title="프로젝트"
         description="프로젝트별로 회의 이력·결정사항·후속 업무를 모아 봅니다."
         actions={
-          <Button icon="plus" onClick={() => setEditing("new")}>
-            새 프로젝트
+          <Button variant="primary" onClick={() => setEditing("new")}>
+            <Plus />새 프로젝트
           </Button>
         }
       />
-      {notice && (
-        <div className="mb-4">
-          <Alert tone="success">{notice}</Alert>
-        </div>
-      )}
-      <Card>
-        <div className="mb-4 grid gap-3 md:grid-cols-[1fr_auto]">
-          <div className="relative">
-            <Icon name="search" className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
-            <input className="field pl-9" placeholder="프로젝트명, 코드, 고객사, 담당자, 키워드 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="프로젝트 검색" />
-          </div>
-          <select className="field md:w-40" value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} aria-label="상태">
-            <option value="ACTIVE">보관 제외</option>
-            <option value="ALL">전체 (보관 포함)</option>
-            {PROJECT_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {PROJECT_STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
-        </div>
-        {error && <Alert title="목록을 불러오지 못했습니다.">{error.message}</Alert>}
-        {loading && !data && <Loading />}
-        {data &&
-          (data.length ? (
-            <div className="-mx-5 overflow-x-auto">
-              <table className="w-full min-w-[44rem] text-sm">
-                <thead className="muted text-left text-xs">
-                  <tr className="border-b border-slate-200 dark:border-slate-800">
-                    <th className="px-5 py-2 font-medium">프로젝트</th>
-                    <th className="px-3 py-2 text-right font-medium">회의록</th>
-                    <th className="px-3 py-2 text-right font-medium">미완료 업무</th>
-                    <th className="px-3 py-2 font-medium">최근 회의</th>
-                    <th className="px-3 py-2 font-medium">상태</th>
-                    <th className="px-5 py-2" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {data.map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                      <td className="max-w-md px-5 py-3">
-                        <Link href={`/projects/${p.id}`} className="font-medium hover:text-indigo-600 dark:hover:text-indigo-400">
-                          {p.name}
-                        </Link>
-                        <span className="muted ml-2 font-mono text-xs">{p.project_code}</span>
-                        {p.description && <p className="muted mt-0.5 line-clamp-1 text-xs">{p.description}</p>}
-                      </td>
-                      <td className="px-3 py-3 text-right tabular-nums">{p.meeting_count}</td>
-                      <td className="px-3 py-3 text-right tabular-nums">
-                        <span className={p.open_action_count ? "font-semibold text-amber-700 dark:text-amber-400" : ""}>{p.open_action_count}</span>
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap">{p.last_meeting_date ? formatDate(p.last_meeting_date) : <span className="muted">-</span>}</td>
-                      <td className="px-3 py-3">
-                        <ProjectStatusBadge status={p.status} />
-                      </td>
-                      <td className="px-5 py-3 text-right whitespace-nowrap">
-                        <Button variant="ghost" className="px-2" aria-label={`${p.name} 수정`} onClick={() => setEditing(p)}>
-                          <Icon name="edit" />
-                        </Button>
-                        <Button variant="ghost" className="px-2" aria-label={`${p.name} 보관 또는 삭제`} onClick={() => setRemoving(p)}>
-                          <Icon name="trash" />
-                        </Button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : filtered ? (
-            <EmptyState icon="search" title="조건에 맞는 프로젝트가 없습니다." />
-          ) : (
-            <EmptyState
-              icon="folder"
-              title="아직 프로젝트가 없습니다."
-              description="프로젝트를 만들고 회의를 연결하면 이전 회의의 결정사항과 미완료 업무를 이어서 볼 수 있습니다."
-              action={
-                <Button icon="plus" onClick={() => setEditing("new")}>
-                  첫 프로젝트 만들기
-                </Button>
+
+      <DataTable
+        columns={columns}
+        data={data ?? []}
+        getRowId={(p) => p.id}
+        onRowClick={(p) => router.push(`/projects/${p.id}`)}
+        loading={loading && !data}
+        error={error?.message}
+        onRetry={reload}
+        caption="프로젝트 목록"
+        toolbar={
+          <>
+            <SearchBar value={q} onValueChange={setQ} slashShortcut placeholder="프로젝트명, 코드, 고객사, 담당자, 키워드" aria-label="프로젝트 검색" />
+            <NativeSelect className="w-auto" value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} aria-label="상태">
+              <option value="ACTIVE">보관 제외</option>
+              <option value="ALL">전체 (보관 포함)</option>
+              {PROJECT_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {PROJECT_STATUS_LABEL[s]}
+                </option>
+              ))}
+            </NativeSelect>
+            {data && <span className="tabular text-small text-muted-foreground">{data.length}개</span>}
+          </>
+        }
+        empty={
+          filtered
+            ? { title: "조건에 맞는 프로젝트가 없습니다", description: "검색어나 상태를 바꿔 보세요." }
+            : {
+                title: "아직 프로젝트가 없습니다",
+                description: "프로젝트를 만들고 회의를 연결하면 이전 회의의 결정사항과 미완료 업무를 이어서 볼 수 있습니다.",
+                action: (
+                  <Button variant="primary" size="sm" onClick={() => setEditing("new")}>
+                    <Plus />첫 프로젝트 만들기
+                  </Button>
+                ),
               }
-            />
-          ))}
-      </Card>
+        }
+      />
 
       <ProjectFormDialog
         open={editing !== null}
         project={editing && editing !== "new" ? editing : undefined}
         onClose={() => setEditing(null)}
         onSaved={(p) => {
-          setNotice(editing === "new" ? `프로젝트 "${p.name}"을(를) 만들었습니다.` : `프로젝트 "${p.name}"을(를) 저장했습니다.`);
+          notify.success(editing === "new" ? `프로젝트 "${p.name}"을(를) 만들었습니다.` : `프로젝트 "${p.name}"을(를) 저장했습니다.`);
           setEditing(null);
           reload();
         }}
@@ -134,7 +191,7 @@ export default function ProjectsPage() {
           project={removing}
           onClose={() => setRemoving(null)}
           onDone={(kind) => {
-            setNotice(kind === "archived" ? `"${removing.name}"을(를) 보관했습니다.` : `"${removing.name}"을(를) 삭제했습니다. 연결된 회의록은 그대로 남아 있습니다.`);
+            notify.success(kind === "archived" ? `"${removing.name}"을(를) 보관했습니다.` : `"${removing.name}"을(를) 삭제했습니다.`, kind === "archived" ? undefined : "연결된 회의록은 그대로 남아 있습니다.");
             setRemoving(null);
             reload();
           }}

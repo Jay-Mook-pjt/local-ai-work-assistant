@@ -11,7 +11,7 @@ export function SourceChip({ s }: { s: Pick<ContinuitySource, "meeting_id" | "me
   return (
     <Link
       href={`/meetings/${s.meeting_id}`}
-      className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-indigo-500/15"
+      className="inline-flex items-center gap-1 rounded bg-surface-muted px-1.5 py-0.5 text-xs text-foreground-secondary hover:bg-primary-subtle hover:text-primary"
       title="이전 회의록 열기"
     >
       {s.ref && <span className="font-mono">{s.ref}</span>}

@@ -2,7 +2,6 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
-import { Icon } from "@/components/common/Icon";
 import { Alert, Button, Field, Loading } from "@/components/common/ui";
 import { api, type AuthStatus } from "@/services/api";
 
@@ -47,15 +46,15 @@ function LoginForm() {
 
   return (
     // Covers the app shell: nothing behind it is usable before signing in.
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-50 px-4 dark:bg-slate-950">
-      <div className="card w-full max-w-sm p-6">
-        <div className="mb-5 flex items-center gap-2.5">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white">
-            <Icon name="audio" className="h-4 w-4" />
-          </div>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background px-4">
+      <div className="card w-full max-w-sm p-6 shadow-elevation-1">
+        <div className="mb-6 flex items-center gap-2.5">
+          <span aria-hidden className="grid size-8 place-items-center rounded-sm bg-primary text-small font-semibold text-primary-foreground">
+            SI
+          </span>
           <div className="leading-tight">
-            <p className="font-semibold">AI Work Assistant</p>
-            <p className="muted text-xs">{setup ? "처음 사용할 관리자 계정 만들기" : "로그인"}</p>
+            <p className="text-heading font-semibold">SI Intelligence</p>
+            <p className="text-caption text-muted-foreground">{setup ? "처음 사용할 관리자 계정 만들기" : "AI SI Project Intelligence Platform"}</p>
           </div>
         </div>
         {!status && !error && <Loading />}
@@ -64,7 +63,7 @@ function LoginForm() {
             {setup && (
               <Alert tone="info" title="아직 계정이 없습니다.">
                 Mac mini에서만 볼 수 있는 일회용 설정 코드가 필요합니다. Mac mini의 터미널에서 확인하세요.
-                <code className="mt-1 block rounded bg-slate-200 px-1.5 py-1 text-[11px] break-all dark:bg-slate-700">cat {status.setup_code_file}</code>
+                <code className="mt-1 block rounded bg-surface-muted px-1.5 py-1 text-caption break-all">cat {status.setup_code_file}</code>
               </Alert>
             )}
             {setup && (
@@ -93,7 +92,7 @@ function LoginForm() {
             <Alert title={error} />
           </div>
         )}
-        <p className="muted mt-5 text-xs">모든 처리는 이 Mac 안에서만 수행됩니다.</p>
+        <p className="mt-5 text-caption text-muted-foreground">모든 처리는 이 Mac 안에서만 수행됩니다. 외부로 전송되지 않습니다.</p>
       </div>
     </div>
   );

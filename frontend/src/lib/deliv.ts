@@ -3,12 +3,12 @@ import type { DelivStatus, Deliverable } from "@/types/deliv";
 export const DELIV_STATUSES: DelivStatus[] = ["PLANNED", "WRITING", "REVIEW", "APPROVED", "SUBMITTED", "REJECTED"];
 export const DELIV_STATUS_LABEL: Record<DelivStatus, string> = { PLANNED: "작성 예정", WRITING: "작성 중", REVIEW: "검토", APPROVED: "승인", SUBMITTED: "제출 완료", REJECTED: "반려" };
 export const DELIV_STATUS_TONE: Record<DelivStatus, string> = {
-  PLANNED: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
-  WRITING: "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300",
-  REVIEW: "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300",
-  APPROVED: "bg-indigo-100 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300",
-  SUBMITTED: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
-  REJECTED: "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300",
+  PLANNED: "bg-surface-muted text-foreground-secondary",
+  WRITING: "bg-info-subtle text-info-text",
+  REVIEW: "bg-warning-subtle text-warning-text",
+  APPROVED: "bg-primary-subtle text-primary",
+  SUBMITTED: "bg-success-subtle text-success-text",
+  REJECTED: "bg-danger-subtle text-danger-text",
 };
 
 /** Due-date cell text: "11/30 (3일 지남)" / "11/30 (D-2)" / "-" */

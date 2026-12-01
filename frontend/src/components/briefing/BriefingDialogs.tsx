@@ -17,14 +17,14 @@ export function BriefingStatusBadge({ b }: { b: Pick<Briefing, "status" | "stale
     <span className="inline-flex flex-wrap gap-1">
       <Badge
         className={cx(
-          b.status === "READY" && "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
-          b.status === "PENDING" && "bg-indigo-100 text-indigo-800 dark:bg-indigo-500/15 dark:text-indigo-300",
-          b.status === "FAILED" && "bg-red-100 text-red-800 dark:bg-red-500/15 dark:text-red-300",
+          b.status === "READY" && "bg-success-subtle text-success-text",
+          b.status === "PENDING" && "bg-primary-subtle text-primary",
+          b.status === "FAILED" && "bg-danger-subtle text-danger-text",
         )}
       >
         {STATUS_LABEL[b.status] ?? b.status}
       </Badge>
-      {b.stale && <Badge className="bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300">기록 변경됨</Badge>}
+      {b.stale && <Badge className="bg-warning-subtle text-warning-text">기록 변경됨</Badge>}
     </span>
   );
 }
@@ -147,13 +147,13 @@ export function QuickBriefingButton({
       </Button>
       {made && (
         <p className="text-xs">
-          <Link href={`/briefings/${made.id}`} target={newTab ? "_blank" : undefined} className="text-indigo-600 hover:underline dark:text-indigo-400">
+          <Link href={`/briefings/${made.id}`} target={newTab ? "_blank" : undefined} className="text-primary hover:underline">
             브리핑 열기{newTab ? " ↗" : ""}
           </Link>
           <span className="muted"> · {made.reused ? "같은 조건의 기존 브리핑" : "새로 만듦"} · {formatDateTime(made.created_at)}</span>
         </p>
       )}
-      {error && <p className="text-xs text-red-600 dark:text-red-400">{error}</p>}
+      {error && <p className="text-xs text-danger-text">{error}</p>}
     </div>
   );
 }
@@ -168,7 +168,7 @@ export function MeetingBriefingCard({ meetingId, projectId, agenda, attendees }:
       ) : data ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <Link href={`/briefings/${data.id}`} className="font-medium hover:text-indigo-600 dark:hover:text-indigo-400">
+            <Link href={`/briefings/${data.id}`} className="font-medium hover:text-primary">
               {data.scheduled_date} 회의 브리핑 보기
             </Link>
             <p className="muted text-xs">{formatDateTime(data.created_at)} 작성 · 이 회의 날짜 이전의 기록만 사용</p>

@@ -17,7 +17,7 @@ function highlight(text: string, q: string) {
   const parts = text.split(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi"));
   return parts.map((p, i) =>
     p.toLowerCase() === q.toLowerCase() ? (
-      <mark key={i} className="rounded bg-amber-200 px-0.5 dark:bg-amber-500/40 dark:text-white">
+      <mark key={i} className="rounded bg-warning-subtle px-0.5">
         {p}
       </mark>
     ) : (
@@ -60,7 +60,7 @@ export function TranscriptView({ transcript, focusTs, speakerNames }: { transcri
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1">
-          <Icon name="search" className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <Icon name="search" className="absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <input className="field pl-9" placeholder="전사문 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="전사문 검색" />
         </div>
         <Button variant="secondary" icon={copied ? "check" : "file"} onClick={copyAll}>
@@ -78,9 +78,9 @@ export function TranscriptView({ transcript, focusTs, speakerNames }: { transcri
             ref={(el) => {
               refs.current[i] = el;
             }}
-            className={cx("flex gap-3 rounded-lg px-3 py-2 text-sm leading-relaxed", i === focusIdx ? "bg-indigo-50 ring-1 ring-indigo-300 dark:bg-indigo-500/10 dark:ring-indigo-500/40" : "hover:bg-slate-50 dark:hover:bg-slate-800/50")}
+            className={cx("flex gap-3 rounded-lg px-3 py-2 text-sm leading-relaxed", i === focusIdx ? "bg-primary-subtle ring-1 ring-primary" : "hover:bg-surface-muted")}
           >
-            <span className="w-16 shrink-0 pt-0.5 font-mono text-xs text-slate-500">{formatTimestamp(s.start)}</span>
+            <span className="w-16 shrink-0 pt-0.5 font-mono text-xs text-muted-foreground">{formatTimestamp(s.start)}</span>
             <span>
               {s.speaker && <span className={`mr-1.5 rounded px-1.5 py-0.5 text-xs font-medium ${speakerColor(s.speaker)}`}>{speakerName(s.speaker, speakerNames)}</span>}
               {highlight(s.text, q)}

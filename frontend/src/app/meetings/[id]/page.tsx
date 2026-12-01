@@ -3,21 +3,22 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import { Icon } from "@/components/common/Icon";
+import { FolderKanban, MoreHorizontal, Pencil, RefreshCw, Trash2, Workflow } from "lucide-react";
 import { MinutesEditor } from "@/components/editor/MinutesEditor";
+import { Alert, Card, ConfirmDialog, EmptyState, JobStatusBadge, LinkButton, Loading } from "@/components/common/ui";
 import {
-  Alert,
-  Badge,
-  Button,
-  Card,
-  ConfirmDialog,
-  EmptyState,
-  JobStatusBadge,
-  LinkButton,
-  Loading,
+  Button as UIButton,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  IconButton,
   PageHeader,
+  ProvenanceTag,
   Tabs,
-} from "@/components/common/ui";
+  notify,
+} from "@/components/ui";
 import { EmailPanel } from "@/components/meeting/EmailPanel";
 import { JobProgress } from "@/components/meeting/JobProgress";
 import { MinutesView } from "@/components/meeting/MinutesView";
@@ -74,7 +75,6 @@ function MeetingDetail() {
   const [retrying, setRetrying] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [reanalyze, setReanalyze] = useState(false);
   const [projectDialog, setProjectDialog] = useState(false);
@@ -101,8 +101,7 @@ function MeetingDetail() {
     const saved = await updateMinutes(meeting.id, m);
     setData({ ...data, minutes: saved });
     setEditing(false);
-    setNotice("회의록을 저장했습니다.");
-    setTimeout(() => setNotice(null), 2500);
+    notify.success("회의록을 저장했습니다.");
   };
 
   const retry = async () => {
@@ -133,43 +132,61 @@ function MeetingDetail() {
   return (
     <>
       <PageHeader
+        back={{ href: "/meetings", label: "회의록" }}
         title={meeting.title}
-        description={
-          <span className="inline-flex flex-wrap items-center gap-2">
+        meta={
+          <>
+            <JobStatusBadge status={meeting.status} />
             {meeting.project ? (
               <Link
                 href={`/projects/${meeting.project.id}`}
-                className="inline-flex items-center gap-1 rounded bg-indigo-50 px-1.5 py-0.5 text-xs text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-500/15 dark:text-indigo-300"
+                className="inline-flex h-5 items-center gap-1 rounded-xs border border-border-strong px-1.5 text-caption text-foreground-secondary hover:border-primary hover:text-primary"
                 title="프로젝트로 이동"
               >
-                <Icon name="folder" className="h-3.5 w-3.5" />
+                <FolderKanban className="size-3" aria-hidden />
                 <span className="font-mono">{meeting.project.project_code}</span> {meeting.project.name}
               </Link>
             ) : (
-              <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">프로젝트 미지정</span>
+              <span className="inline-flex h-5 items-center rounded-xs bg-surface-muted px-1.5 text-caption text-muted-foreground">프로젝트 미지정</span>
             )}
-            <button type="button" onClick={() => setProjectDialog(true)} className="text-xs text-indigo-600 hover:underline dark:text-indigo-400">
+            <button type="button" onClick={() => setProjectDialog(true)} className="text-caption font-medium text-primary hover:underline">
               {meeting.project ? "변경" : "프로젝트 연결"}
             </button>
-            <JobStatusBadge status={meeting.status} />
-            <span>{formatDate(meeting.meeting_date)}</span>
-            {meeting.attendees.length > 0 && <span>· {meeting.attendees.join(", ")}</span>}
-            {minutes?.edited && <Badge className="bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">수정됨</Badge>}
-          </span>
+          </>
         }
+        description={[formatDate(meeting.meeting_date), meeting.audio ? formatDuration(meeting.audio.duration_seconds) : null, meeting.attendees.join(", ") || null].filter(Boolean).join(" · ")}
         actions={
           <>
             {meeting.audio && !isProcessing(meeting.status) && (
-              <Button variant="secondary" icon="refresh" onClick={() => setReanalyze(true)}>
+              <UIButton onClick={() => setReanalyze(true)}>
+                <RefreshCw />
                 다시 분석
-              </Button>
+              </UIButton>
             )}
-            <LinkButton href={`/workflow?meeting=${meeting.id}`} variant="secondary" icon="refresh">
-              워크플로로 진행
-            </LinkButton>
-            <Button variant="secondary" icon="trash" onClick={() => setConfirmDelete(true)}>
-              삭제
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton label="회의 메뉴" variant="secondary">
+                  <MoreHorizontal />
+                </IconButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                <DropdownMenuItem asChild>
+                  <Link href={`/workflow?meeting=${meeting.id}`}>
+                    <Workflow />
+                    워크플로로 진행
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setProjectDialog(true)}>
+                  <FolderKanban />
+                  {meeting.project ? "프로젝트 변경" : "프로젝트 연결"}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem danger onSelect={() => setConfirmDelete(true)}>
+                  <Trash2 />
+                  회의 삭제
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </>
         }
       />
@@ -181,20 +198,13 @@ function MeetingDetail() {
         onSaved={(m) => {
           setData({ ...data, meeting: m });
           setProjectDialog(false);
-          setNotice(m.project ? `프로젝트 "${m.project.name}"에 연결했습니다.` : "프로젝트 연결을 해제했습니다.");
-          setTimeout(() => setNotice(null), 2500);
+          notify.success(m.project ? `프로젝트 "${m.project.name}"에 연결했습니다.` : "프로젝트 연결을 해제했습니다.");
         }}
       />
 
       {actionError && (
         <div className="mb-4">
           <Alert title={actionError} />
-        </div>
-      )}
-
-      {notice && (
-        <div className="mb-4">
-          <Alert tone="success" title={notice} />
         </div>
       )}
 
@@ -205,6 +215,7 @@ function MeetingDetail() {
       )}
 
       <Tabs<Tab>
+        label="회의 영역"
         value={tab}
         onChange={(t) => {
           setTab(t);
@@ -225,12 +236,27 @@ function MeetingDetail() {
             <div className="space-y-6">
               {minutes.continuity_analysis && !editing && <ContinuityView meetingId={meeting.id} minutes={minutes} onJump={jump} />}
               <Card
-                title={editing ? "회의록 편집" : `회의록 · ${minutes.llm_model}`}
+                title={
+                  editing ? (
+                    "회의록 편집"
+                  ) : (
+                    <span className="flex flex-wrap items-center gap-2">
+                      회의록
+                      {/* DESIGN.md §2.3: AI output is marked as such until a person edits it */}
+                      {minutes.edited ? (
+                        <ProvenanceTag source="confirmed" label="사람이 편집함" />
+                      ) : (
+                        <ProvenanceTag source="ai" label={`AI 생성 · ${minutes.llm_model}`} />
+                      )}
+                    </span>
+                  )
+                }
                 action={
                   !editing && (
-                    <Button variant="secondary" icon="edit" onClick={() => setEditing(true)}>
+                    <UIButton onClick={() => setEditing(true)}>
+                      <Pencil />
                       편집
-                    </Button>
+                    </UIButton>
                   )
                 }
               >
