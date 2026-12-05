@@ -199,6 +199,109 @@ def health(_a) -> int:
     return 0
 
 
+# ---- PHASE 3: key screens and stored files of a (restored) installation ---------------------------------------
+
+PAGES_FIXED = ["/", "/projects", "/meetings", "/tasks", "/assistant", "/reports", "/documents", "/history", "/me", "/admin"]
+
+
+def _summ(v):
+    """A comparable summary of an API answer: list → count + ids, dict → size of its lists."""
+    if isinstance(v, list):
+        ids = sorted(str(x["id"]) for x in v if isinstance(x, dict) and "id" in x)
+        return {"n": len(v), "ids": ids} if ids else {"n": len(v)}
+    if isinstance(v, dict):
+        return {k: len(x) for k, x in sorted(v.items()) if isinstance(x, list)} or {"keys": len(v)}
+    return {"value": v is not None}
+
+
+def screens(a) -> int:
+    state = Path(a.out).with_suffix(".cookies")
+    c = Client(a.base, state)
+    user, pw = Path(a.secret).read_text().split()
+    c.call("POST", "/api/auth/login", {"username": user, "password": pw})
+    res: dict = {}
+    bad: list[str] = []
+
+    def get(path, key=None, status_only=False):
+        try:
+            v = c.call("GET", path)
+            res[key or path] = "ok" if status_only else _summ(v)
+            return v
+        except urllib.error.HTTPError as exc:
+            res[key or path] = f"HTTP {exc.code}"
+            bad.append(f"{path} → HTTP {exc.code}")
+            return None
+
+    get("/api/dashboard")
+    get("/api/admin/users")
+    get("/api/admin/backups", status_only=True)
+    projects = get("/api/projects") or []
+    for p in projects:
+        for sub in ("", "/meetings", "/action-items", "/decisions", "/issues", "/memory"):
+            get(f"/api/projects/{p['id']}{sub}")
+    meetings = get("/api/meetings") or []
+    for m in meetings:
+        for sub in ("", "/transcript", "/minutes", "/documents"):
+            get(f"/api/meetings/{m['id']}{sub}")
+    get("/api/action-items")
+    for s in get("/api/chat/sessions") or []:
+        d = get(f"/api/chat/sessions/{s['id']}", status_only=True)
+        res[f"/api/chat/sessions/{s['id']}#messages"] = len((d or {}).get("messages") or [])
+    get("/api/reports")
+    pages = PAGES_FIXED + [f"/projects/{p['id']}" for p in projects] + [f"/meetings/{m['id']}" for m in meetings]
+    for page in pages:
+        try:
+            with c.raw("GET", page) as r:
+                final = urlparse(r.geturl()).path
+                ok = r.status == 200 and not final.startswith("/login")
+                res[f"page {page}"] = "ok" if ok else f"{r.status} → {final}"
+                if not ok:
+                    bad.append(f"화면 {page} → {final}")
+        except urllib.error.HTTPError as exc:
+            res[f"page {page}"] = f"HTTP {exc.code}"
+            bad.append(f"화면 {page} → HTTP {exc.code}")
+    Path(a.out).write_text(json.dumps(res, ensure_ascii=False, indent=1, sort_keys=True))
+    print(f"핵심 화면·API {len(res)}개 확인 · 프로젝트 {len(projects)} · 회의 {len(meetings)} · 문제 {len(bad)}" + ("" if not bad else ": " + "; ".join(bad[:8])))
+    return 1 if bad else 0
+
+
+def files(a) -> int:
+    from sqlalchemy import create_engine, text  # noqa: PLC0415
+    from sqlalchemy.engine import make_url  # noqa: PLC0415
+
+    env = dict(line.split("=", 1) for line in Path(a.env).read_text().splitlines() if "=" in line and not line.lstrip().startswith("#"))
+    url = make_url(env["DATABASE_URL"].strip())
+    if url.get_backend_name() != "sqlite" and ((url.port or 5432) == 5432 or url.database == "lawa"):
+        sys.exit("운영 DB로 보이는 대상은 거부합니다")
+    storage = Path(a.root) / env.get("STORAGE_DIR", "storage").strip()
+    refs = [("audio_files", "stored_path"), ("audio_files", "processed_path"), ("documents", "stored_path"), ("knowledge_documents", "stored_path")]
+    eng = create_engine(url)
+    out, missing = {}, []
+    with eng.connect() as conn:
+        for t, col in refs:
+            for (rel,) in conn.execute(text(f'SELECT "{col}" FROM "{t}" WHERE "{col}" IS NOT NULL')):  # noqa: S608 - fixed names
+                f = (storage / rel).resolve()
+                if f.is_file() and f.is_relative_to(storage.resolve()):
+                    out[f"{t}.{col}:{rel}"] = hashlib.sha256(f.read_bytes()).hexdigest()
+                else:
+                    missing.append(f"{t}.{col}:{rel}")
+    eng.dispose()
+    Path(a.out).write_text(json.dumps({"files": out, "missing": missing}, ensure_ascii=False, indent=1))
+    print(f"DB가 가리키는 파일 {len(out) + len(missing)}개 · 열림 {len(out)} · 없음 {len(missing)}" + (": " + ", ".join(missing[:5]) if missing else ""))
+    return 1 if missing else 0
+
+
+def same(a) -> int:
+    """Two screens/files results are identical (except entries named in --ignore-prefix)."""
+    x, y = json.loads(Path(a.first).read_text()), json.loads(Path(a.second).read_text())
+    if "files" in x:
+        x, y = x["files"], y["files"]
+    keys = sorted(set(x) | set(y))
+    diff = [k for k in keys if x.get(k) != y.get(k) and not any(k.startswith(p) for p in (a.ignore or []))]
+    print(f"비교 {len(keys)}개 항목 · 다름 {len(diff)}" + ("" if not diff else ": " + "; ".join(f"{k}: {x.get(k)} → {y.get(k)}" for k in diff[:6])))
+    return 1 if diff else 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -214,12 +317,22 @@ def main() -> int:
     for k in ("env", "root", "out"):
         s.add_argument(f"--{k}", required=True)
     sub.add_parser("health")
+    sc = sub.add_parser("screens")
+    for k in ("base", "secret", "out"):
+        sc.add_argument(f"--{k}", required=True)
+    fi = sub.add_parser("files")
+    for k in ("env", "root", "out"):
+        fi.add_argument(f"--{k}", required=True)
+    sm = sub.add_parser("same")
+    sm.add_argument("first")
+    sm.add_argument("second")
+    sm.add_argument("--ignore", action="append")
     c = sub.add_parser("compare")
     c.add_argument("before")
     c.add_argument("after")
     a = p.parse_args()
     try:
-        return {"e2e": e2e, "verify": verify, "health": health, "snapshot": snapshot, "compare": compare}[a.cmd](a)
+        return {"e2e": e2e, "verify": verify, "health": health, "screens": screens, "files": files, "same": same, "snapshot": snapshot, "compare": compare}[a.cmd](a)
     except urllib.error.HTTPError as exc:
         print(f"HTTP {exc.code} {exc.url}: {exc.read()[:300].decode(errors='replace')}", file=sys.stderr)
         return 1
