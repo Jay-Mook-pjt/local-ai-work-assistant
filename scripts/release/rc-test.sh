@@ -57,15 +57,19 @@ write_env() {  # <file> <db url> <backend port> <frontend port> [cookie]
     echo "DATABASE_URL=$2"
     echo "STORAGE_DIR=storage"; echo "LOG_DIR=logs"
     echo "OLLAMA_BASE_URL=http://127.0.0.1:11434"
+    echo "DIARIZATION_ENABLED=true"; echo "DIARIZATION_DEVICE=auto"; echo "LLM_ALLOW_CLOUD=false"   # same as production
     echo "LLM_UNLOAD_AFTER_JOB=false"   # never unload the shared Ollama's models (production may use them)
     [[ -n "${5:-}" ]] && echo "SESSION_COOKIE_NAME=$5"
   } >"$1"
   umask 022
 }
 
-PIDS=()
+PIDS=(); CUR_ROOT=""; CUR_PORTS=""
+cleanup() { if [[ -n "$CUR_ROOT" ]]; then stop_app "$CUR_ROOT" $CUR_PORTS; fi; return 0; }
+trap cleanup EXIT
 start_app() {  # <root> <backend port> <frontend port>
   local r="$1" s
+  CUR_ROOT="$r"; CUR_PORTS="$2 $3"
   for p in "$2" "$3"; do lsof -nP -iTCP:"$p" -sTCP:LISTEN >/dev/null 2>&1 && die "포트 $p 사용 중"; done
   for s in backend worker frontend; do
     # BACKEND_URL explicitly: v1.0.0's scripts do not export it and its upload route would fall back to :8000 (production)
@@ -81,17 +85,25 @@ start_app() {  # <root> <backend port> <frontend port>
   echo
 }
 
-stop_app() {  # <backend port> <frontend port>
-  local p pid
-  for pid in "${PIDS[@]}"; do kill "$pid" 2>/dev/null || true; done
-  sleep 3
-  for p in "$1" "$2"; do for pid in $(lsof -nP -t -iTCP:"$p" -sTCP:LISTEN 2>/dev/null); do kill "$pid" 2>/dev/null || true; done; done
-  for pid in "${PIDS[@]}"; do kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null || true; done
-  PIDS=()
-  sleep 1
+app_pids() {  # <root> → pids of app processes whose working directory is inside <root>
+  local p cwd
+  for p in $(pgrep -f "worker.main|uvicorn|next-server|next start|resource_tracker" || true); do
+    cwd="$(lsof -a -p "$p" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"
+    [[ "$cwd" == "$1" || "$cwd" == "$1/"* ]] && echo "$p"
+  done
 }
 
-health_line() { curl -fsS -m 5 "http://127.0.0.1:$1/api/health" | "$PY" -c 'import json,sys; h=json.load(sys.stdin); print("health:", h.get("status"), "version", h.get("version"), "commit", h.get("commit"), "db", h.get("database", {}).get("status") if isinstance(h.get("database"), dict) else h.get("database"))'; }
+stop_app() {  # <root> <backend port> <frontend port>
+  local pid i
+  for pid in ${PIDS[@]+"${PIDS[@]}"} $(app_pids "$1"); do kill "$pid" 2>/dev/null || true; done
+  for i in $(seq 1 15); do [[ -z "$(app_pids "$1")" ]] && break; sleep 1; done
+  for pid in $(app_pids "$1"); do kill -9 "$pid" 2>/dev/null || true; done
+  PIDS=(); CUR_ROOT=""
+  sleep 1
+  [[ -z "$(app_pids "$1")" ]] && ! lsof -nP -iTCP:"$2" -iTCP:"$3" -sTCP:LISTEN >/dev/null 2>&1 && echo "  시험 앱 중지 확인 (프로세스 0개)" || echo "  ⚠️ 시험 앱 프로세스가 남아 있습니다"
+}
+
+health_line() { curl -fsS -m 5 "http://127.0.0.1:$1/api/health" | "$PY" "$HERE/rc_drive.py" health || true; }
 
 check_no_ops_change() { "$ROOT/scripts/release/ops-snapshot.sh" >"$1"; }
 
@@ -107,7 +119,7 @@ case "$MODE" in
     step "4) 첫 계정 · 프로젝트 · 회의 분석 · 업무 · 문서 · 채팅 (프런트엔드 :$FP 경유)"
     rc=0; "$PY" "$HERE/rc_drive.py" e2e --base "http://127.0.0.1:$FP" --root "$T/app" --audio "$AUDIO" --secret "$T/secrets/admin.txt" --state "$T/state.json" --label fresh || rc=$?
     "$PY" "$HERE/rc_drive.py" snapshot --env "$T/app/.env" --root "$T/app" --out "$T/db-after.json"
-    stop_app $BP $FP
+    stop_app "$T/app" $BP $FP
     check_no_ops_change "$T/ops-after.txt"; diff -q "$T/ops-before.txt" "$T/ops-after.txt" >/dev/null && echo "운영 DB 건수·파일 수: 변화 없음" || { echo "⚠️ 운영 쪽 수치가 달라졌습니다(운영 사용 중일 수 있음):"; diff "$T/ops-before.txt" "$T/ops-after.txt" || true; }
     step "결과: $([[ $rc == 0 ]] && echo 통과 || echo 실패) · 기록 $T"; exit $rc ;;
   upgrade)
@@ -119,14 +131,14 @@ case "$MODE" in
     sandbox-exec -f "$SB" "$OLD/install.sh" --target "$T/app" --env "$T/site.env"
     step "2) 이전 버전으로 데이터 만들기"; start_app "$T/app" $BP $FP; health_line $BP
     "$PY" "$HERE/rc_drive.py" e2e --base "http://127.0.0.1:$FP" --root "$T/app" --audio "$AUDIO" --secret "$T/secrets/admin.txt" --state "$T/state.json" --label "이전버전"
-    stop_app $BP $FP
+    stop_app "$T/app" $BP $FP
     "$PY" "$HERE/rc_drive.py" snapshot --env "$T/app/.env" --root "$T/app" --out "$T/db-before.json"
     step "3) 업그레이드 (네트워크 차단)"; sandbox-exec -f "$SB" "$PKG/upgrade.sh" --target "$T/app" --yes
     "$PY" "$HERE/rc_drive.py" snapshot --env "$T/app/.env" --root "$T/app" --out "$T/db-after-upgrade.json"
     rc=0; step "4) 업그레이드 직후 비교 (앱 시작 전)"; "$PY" "$HERE/rc_drive.py" compare "$T/db-before.json" "$T/db-after-upgrade.json" || rc=1
     step "5) 새 버전 시작 · 기존 세션 · 기록 · 파일 · 새 채팅"; start_app "$T/app" $BP $FP; health_line $BP
     "$PY" "$HERE/rc_drive.py" verify --base "http://127.0.0.1:$FP" --state "$T/state.json" --secret "$T/secrets/admin.txt" || rc=1
-    stop_app $BP $FP
+    stop_app "$T/app" $BP $FP
     "$PY" "$HERE/rc_drive.py" snapshot --env "$T/app/.env" --root "$T/app" --out "$T/db-final.json"
     "$PY" "$HERE/rc_drive.py" compare "$T/db-before.json" "$T/db-final.json" || echo "(새 채팅 등 사용으로 늘어난 건수는 정상)"
     check_no_ops_change "$T/ops-after.txt"; diff -q "$T/ops-before.txt" "$T/ops-after.txt" >/dev/null && echo "운영 DB 건수·파일 수: 변화 없음" || { echo "⚠️ 운영 쪽 수치가 달라졌습니다(운영 사용 중일 수 있음):"; diff "$T/ops-before.txt" "$T/ops-after.txt" || true; }

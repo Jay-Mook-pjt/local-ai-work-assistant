@@ -71,6 +71,10 @@ def _wait(fn, done, every=3.0, limit=1800):
         time.sleep(every)
 
 
+def _items(c: Client, meeting_id: str) -> int:
+    return sum(1 for i in c.call("GET", "/api/action-items") if i.get("meeting_id") == meeting_id)
+
+
 def e2e(a) -> int:
     root, state_file, secret = Path(a.root), Path(a.state), Path(a.secret)
     c = Client(a.base, state_file.with_suffix(".cookies"))
@@ -99,8 +103,7 @@ def e2e(a) -> int:
     job = c.call("POST", f"/api/meetings/{m['id']}/analyze")
     j, secs = _wait(lambda: c.call("GET", f"/api/jobs/{job['id']}"), lambda j: j["status"] in ("COMPLETED", "FAILED", "CANCELLED"))
     out["analysis"] = {"status": j["status"], "seconds": round(secs), "error": (j.get("error_message") or "")[:200]}
-    items = c.call("GET", f"/api/meetings/{m['id']}/action-items")
-    out["action_items"] = len(items) if isinstance(items, list) else None
+    out["action_items"] = _items(c, m["id"])
     doc = c.call("POST", f"/api/meetings/{m['id']}/export")
     with c.raw("GET", f"/api/documents/{doc['id']}/download") as r:
         out["docx_sha256"] = hashlib.sha256(r.read()).hexdigest()
@@ -112,7 +115,7 @@ def e2e(a) -> int:
     c.save()
     state_file.write_text(json.dumps(out, ensure_ascii=False, indent=2))
     print(json.dumps(out, ensure_ascii=False))
-    ok = out["analysis"]["status"] == "COMPLETED" and out["chat"]["status"] not in ("FAILED", "PENDING")
+    ok = out["analysis"]["status"] == "COMPLETED" and out["action_items"] > 0 and out["chat"]["status"] not in ("FAILED", "PENDING")
     return 0 if ok else 1
 
 
@@ -128,8 +131,7 @@ def verify(a) -> int:
         c.call("POST", "/api/auth/login", {"username": user, "password": pw})
     m = c.call("GET", f"/api/meetings/{st['meeting_id']}")
     out["meeting_status"] = m.get("status")
-    items = c.call("GET", f"/api/meetings/{st['meeting_id']}/action-items")
-    out["action_items"] = {"before": st["action_items"], "after": len(items)}
+    out["action_items"] = {"before": st["action_items"], "after": _items(c, st["meeting_id"])}
     with c.raw("GET", f"/api/documents/{st['document_id']}/download") as r:
         out["docx_same"] = hashlib.sha256(r.read()).hexdigest() == st["docx_sha256"]
     msgs = c.call("GET", f"/api/chat/sessions/{st['chat_session_id']}")["messages"]
@@ -189,6 +191,14 @@ def compare(a) -> int:
     return 1 if (problems or lost or changed) else 0
 
 
+def health(_a) -> int:
+    h = json.load(sys.stdin)
+    comps = h.get("components", {})
+    flags = " ".join(f"{k}={'정상' if v.get('ok') else '오류'}" for k, v in comps.items())
+    print(f"health: {h.get('status')} · version {h.get('version')} · commit {h.get('commit')} · {flags} · 화자 분리: {comps.get('diarization', {}).get('detail')}")
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -203,12 +213,13 @@ def main() -> int:
     s = sub.add_parser("snapshot")
     for k in ("env", "root", "out"):
         s.add_argument(f"--{k}", required=True)
+    sub.add_parser("health")
     c = sub.add_parser("compare")
     c.add_argument("before")
     c.add_argument("after")
     a = p.parse_args()
     try:
-        return {"e2e": e2e, "verify": verify, "snapshot": snapshot, "compare": compare}[a.cmd](a)
+        return {"e2e": e2e, "verify": verify, "health": health, "snapshot": snapshot, "compare": compare}[a.cmd](a)
     except urllib.error.HTTPError as exc:
         print(f"HTTP {exc.code} {exc.url}: {exc.read()[:300].decode(errors='replace')}", file=sys.stderr)
         return 1

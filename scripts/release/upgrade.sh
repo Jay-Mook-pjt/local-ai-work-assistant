@@ -106,8 +106,8 @@ tar -xzf "$PKG/frontend-runtime.tar.gz" -C "$TARGET"
 mkdir -p "$TARGET/logs"
 make_venv "$TARGET" "$TARGET/backend/.venv"
 ensure_frontend_build "$TARGET" "$ENV"
-MISSING="$(comm -13 <(grep -oE '^[A-Z_]+=' "$ENV" | sort -u) <(grep -oE '^#? ?[A-Z_]+=' "$TARGET/.env.example" | sed 's/^# \{0,1\}//' | sort -u) | tr -d '=' | tr '\n' ' ')"
-[[ -z "$MISSING" ]] || echo "  참고: 새 버전 .env.example에 있고 지금 .env에 없는 설정(기본값 사용): $MISSING"
+MISSING="$(comm -13 <(grep -oE '^[A-Z_]+=' "$ENV" | sort -u) <(grep -oE '^[A-Z_]+=' "$TARGET/.env.example" | sort -u) | tr -d '=' | tr '\n' ' ')"
+[[ -z "$MISSING" ]] || echo "  참고: 새 버전 .env.example에 있고 지금 .env에 없는 설정(앱 기본값 사용, 필요하면 추가): $MISSING"
 
 step "5) DB 마이그레이션 (앱 중지 상태에서 미리 적용)"
 (cd "$TARGET/backend" && APP_ENV_FILE=.env .venv/bin/python - <<'PY'
