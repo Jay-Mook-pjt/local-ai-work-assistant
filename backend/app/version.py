@@ -1,8 +1,9 @@
 """Ops/dev separation PHASE 1: which version is running — shown by /api/health and the development banner.
 
 * version: the VERSION file at the project root (a release sets it; PHASE 2)
-* commit: `git rev-parse` of this checkout, or the RELEASE_COMMIT file a release package carries (no .git there);
-  `dirty` = tracked files changed since that commit (only known from git)
+* commit: the RELEASE_COMMIT file an installed release package carries (PHASE 2; it wins, so an install that sits
+  inside some other git folder, or a git checkout upgraded from a package, still reports the release), otherwise
+  `git rev-parse` of this checkout; `dirty` = tracked files changed since that commit (only known from git)
 """
 
 from __future__ import annotations
@@ -46,13 +47,13 @@ def current() -> AppVersion:
     now = time.monotonic()
     if _CACHE is not None and now - _CACHE[0] < CACHE_SECONDS:
         return _CACHE[1]
-    commit = _git("rev-parse", "--short=7", "HEAD")
     dirty: bool | None = None
-    if commit is not None:
-        status = _git("status", "--porcelain", "--untracked-files=no")
-        dirty = None if status is None else bool(status)
-    else:
-        commit = _read("RELEASE_COMMIT")
+    commit = _read("RELEASE_COMMIT")
+    if commit is None:
+        commit = _git("rev-parse", "--short=7", "HEAD")
+        if commit is not None:
+            status = _git("status", "--porcelain", "--untracked-files=no")
+            dirty = None if status is None else bool(status)
     v = AppVersion(version=_read("VERSION") or "0.0.0", commit=commit, dirty=dirty)
     _CACHE = (now, v)
     return v

@@ -124,3 +124,13 @@ def test_a_release_without_git_reads_release_commit(monkeypatch, tmp_path):
     monkeypatch.setattr(app_version, "_CACHE", None)
     v = app_version.current()
     assert (v.version, v.commit, v.dirty) == ("1.2.3", "abcdef1", None)
+
+
+def test_an_installed_release_inside_a_git_folder_still_reports_the_release(monkeypatch, tmp_path):
+    (tmp_path / "VERSION").write_text("1.2.3\n")
+    (tmp_path / "RELEASE_COMMIT").write_text("abcdef1\n")
+    monkeypatch.setattr(app_version, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(app_version, "_CACHE", None)
+    monkeypatch.setattr(app_version, "_git", lambda *a: "9999999")  # the folder around it is some other git checkout
+    v = app_version.current()
+    assert (v.version, v.commit, v.dirty) == ("1.2.3", "abcdef1", None)
