@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from sqlalchemy import text
 
 from app.core import access
+from app import version as app_version
 from app.config import get_settings
 from app.db.session import SessionLocal, engine
 from app.services import settings_service
@@ -80,7 +81,11 @@ async def health() -> HealthResponse:
     s = get_settings()
     model = _effective_model()
     db, ollama, stt, diar = _check_db(), await _check_ollama(model), _check_stt(), _check_diarization()
+    v = app_version.current()
     return HealthResponse(
+        version=v.version,
+        commit=v.commit,
+        dirty=v.dirty,
         status="ok" if all(c.ok for c in (db, ollama, stt, diar)) else "degraded",
         env=s.app_env,
         llm_model=model,

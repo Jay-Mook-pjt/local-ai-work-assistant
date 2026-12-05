@@ -45,13 +45,13 @@ def _display_path(p) -> str:
 
 
 def _set_cookie(resp: Response, token: str) -> None:
-    resp.set_cookie(core.COOKIE, token, max_age=int(core.SESSION_TTL.total_seconds()), httponly=True, samesite="strict", path="/")
+    resp.set_cookie(core.cookie_name(), token, max_age=int(core.SESSION_TTL.total_seconds()), httponly=True, samesite="strict", path="/")
 
 
 @router.get("/status", response_model=AuthStatus)
 @access.policy("public")
 def status(request: Request, db: DB) -> AuthStatus:
-    u = core.user_for_token(db, request.cookies.get(core.COOKIE))
+    u = core.user_for_token(db, request.cookies.get(core.cookie_name()))
     has = core.has_users(db)
     code_file = None if has else _display_path(core.ensure_setup_code())
     return AuthStatus(has_users=has, authenticated=u is not None, username=u.username if u else None, setup_code_file=code_file)
@@ -97,9 +97,9 @@ def login(body: Credentials, request: Request, response: Response, db: DB) -> Au
 @access.policy("public")
 def logout(request: Request, response: Response, db: DB) -> Response:
     u = current_user(request)
-    core.logout(db, request.cookies.get(core.COOKIE))
+    core.logout(db, request.cookies.get(core.cookie_name()))
     response = Response(status_code=204)
-    response.delete_cookie(core.COOKIE, path="/")
+    response.delete_cookie(core.cookie_name(), path="/")
     audit.record(db, "LOGOUT", actor=u.username if u else "anonymous", ip=client_ip(request))
     return response
 
@@ -117,5 +117,5 @@ def change_password(body: PasswordChange, request: Request, db: DB) -> Response:
         raise HTTPException(exc.status_code, str(exc)) from exc
     audit.record(db, "PASSWORD_CHANGED", actor=user.username, target_type="user", target_id=user.id, ip=client_ip(request))
     resp = Response(status_code=204)
-    resp.delete_cookie(core.COOKIE, path="/")
+    resp.delete_cookie(core.cookie_name(), path="/")
     return resp

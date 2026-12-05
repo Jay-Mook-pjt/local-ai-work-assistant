@@ -20,6 +20,11 @@ class Settings(BaseSettings):
     )
 
     app_env: str = "development"
+    # Ops/dev separation PHASE 1: the production checkout's folder. Required when APP_ENV=dev (app/ops/env_guard.py).
+    prod_root: str = ""
+    # Name of the login cookie. Cookies are shared by every port of one host, so a development copy on the same machine
+    # needs its own name (or logging in there signs the production tab out). Production keeps the default.
+    session_cookie_name: str = Field(default="lawa_session", pattern=r"^[A-Za-z0-9_]{1,64}$")
     backend_host: str = "127.0.0.1"
     backend_port: int = 8000
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
@@ -128,4 +133,9 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    s = Settings()
+    if s.app_env == "dev":  # checked before anything uses the settings (database, schema changes, folders, logs)
+        from app.ops import env_guard  # noqa: PLC0415
+
+        env_guard.check(s, PROJECT_ROOT)
+    return s

@@ -23,6 +23,7 @@ if [[ -f "$ENV_PATH" ]]; then
   BACKEND_HOST="$(grep -E '^BACKEND_HOST=' "$ENV_PATH" | cut -d= -f2- || true)"; BACKEND_HOST="${BACKEND_HOST:-127.0.0.1}"
   BACKEND_PORT="$(grep -E '^BACKEND_PORT=' "$ENV_PATH" | cut -d= -f2- || true)"; BACKEND_PORT="${BACKEND_PORT:-8000}"
   FRONTEND_PORT="$(grep -E '^FRONTEND_PORT=' "$ENV_PATH" | cut -d= -f2- || true)"; FRONTEND_PORT="${FRONTEND_PORT:-3000}"
+  FRONTEND_HOST="$(grep -E '^FRONTEND_HOST=' "$ENV_PATH" | cut -d= -f2- || true)"; FRONTEND_HOST="${FRONTEND_HOST:-0.0.0.0}"
 fi
 
 is_running() { [[ -f "$1" ]] && kill -0 "$(cat "$1")" 2>/dev/null; }

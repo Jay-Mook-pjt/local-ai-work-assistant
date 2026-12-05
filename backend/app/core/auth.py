@@ -31,7 +31,15 @@ from sqlalchemy.orm import Session
 
 from app.models import User, UserSession
 
-COOKIE = "lawa_session"
+COOKIE = "lawa_session"  # default; the name in use is cookie_name() (SESSION_COOKIE_NAME)
+
+
+def cookie_name() -> str:
+    from app.config import get_settings  # noqa: PLC0415
+
+    return get_settings().session_cookie_name
+
+
 CSRF_HEADER = "x-requested-with"
 CSRF_VALUE = "lawa"
 SESSION_TTL = timedelta(days=7)

@@ -10,7 +10,13 @@ import pytest
 
 _TMP = Path(tempfile.mkdtemp(prefix="lawa-test-"))
 # SI-L: TEST_DATABASE_URL=postgresql+psycopg://… runs the same tests on an (empty, throw-away) PostgreSQL database.
-os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{_TMP / 'test.db'}"
+_TEST_DB = os.environ.get("TEST_DATABASE_URL")
+# Every test drops and re-creates all tables: never against the production database (ops/dev PHASE 1).
+if _TEST_DB and _TEST_DB.rstrip("/").rsplit("/", 1)[-1].split("?")[0] == "lawa":
+    raise SystemExit("TEST_DATABASE_URL이 운영 DB(lawa)입니다. 테스트는 모든 테이블을 지웁니다 — 버리는 DB를 지정하세요.")
+os.environ["DATABASE_URL"] = _TEST_DB or f"sqlite:///{_TMP / 'test.db'}"
+os.environ["APP_ENV"] = "test"  # a shell with APP_ENV_FILE=.env.dev must not turn the test run into the dev profile
+os.environ["SESSION_COOKIE_NAME"] = "lawa_session"
 os.environ["BACKUP_DIR"] = str(_TMP / "backups")
 os.environ["STORAGE_DIR"] = str(_TMP / "storage")
 os.environ["LOG_DIR"] = str(_TMP / "logs")
