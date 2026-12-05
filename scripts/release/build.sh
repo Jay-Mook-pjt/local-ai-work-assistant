@@ -43,7 +43,7 @@ PY="$ROOT/backend/.venv/bin/python"
 
 COMMIT="$(git -C "$ROOT" rev-parse --verify "refs/tags/$TAG^{commit}" 2>/dev/null)" || { echo "❌ 태그가 없습니다: $TAG" >&2; exit 1; }
 SHORT="${COMMIT:0:7}"
-if [[ -z "$PREV" ]]; then PREV="$(git -C "$ROOT" describe --tags --abbrev=0 --match 'v[0-9]*' "$COMMIT^" 2>/dev/null || true)"; fi
+if [[ -z "$PREV" ]]; then PREV="$(git -C "$ROOT" describe --tags --abbrev=0 --match 'v[0-9]*' --exclude '*-rc*' "$COMMIT^" 2>/dev/null || true)"; fi
 PKG="$OUT_ROOT/lawa-$TAG"
 [[ -e "$PKG" ]] && { echo "❌ 이미 있습니다(덮어쓰지 않음): $PKG" >&2; exit 1; }
 for d in "$WHEELHOUSE" "$NODE_MODULES_SRC" "$STT_MODELS_SRC" "$OLLAMA_SRC"; do [[ -d "$d" ]] || { echo "❌ 없음: $d" >&2; exit 1; }; done
