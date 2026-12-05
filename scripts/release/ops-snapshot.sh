@@ -10,7 +10,10 @@ P="$(grep -E '^PROD_ROOT=' "$ROOT/.env.dev" | cut -d= -f2-)"
 URL=$(grep -E '^DATABASE_URL=' "$P/.env" | cut -d= -f2- | sed 's/[[:space:]]*#.*$//; s/+psycopg//')
 q() { /opt/homebrew/opt/postgresql@17/bin/psql "$URL" -w -X -A -t -F' ' -c "set default_transaction_read_only=on" -c "$1" | grep -v '^SET'; }
 if [[ "${1:-}" == "--busy" ]]; then
-  q "select (select count(*) from jobs where status in ('PENDING','RUNNING')) + (select count(*) from chat_messages where status='PENDING')"
+  # meeting analyses move through PENDING → PREPROCESSING → TRANSCRIBING → … so count everything that has not ended
+  q "select (select count(*) from jobs where status not in ('COMPLETED','FAILED','CANCELLED'))
+          + (select count(*) from background_jobs where status not in ('COMPLETED','FAILED','CANCELLED'))
+          + (select count(*) from chat_messages where status='PENDING')"
   exit 0
 fi
 q "select string_agg(t||'='||n, ' ') from (

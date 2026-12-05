@@ -57,7 +57,7 @@ Claude 자동 점검(읽기 전용):
 | 단계 | 내용 | 확인 |
 |---|---|---|
 | 0 | 패키지 확인 `lawa-v1.1.0-rc.2/verify.sh` · 정식 태그 `v1.1.0` | 파일 204개 일치 |
-| 1 | 운영 대기·실행 작업 0건 확인 · 업그레이드 전 수치 기록(읽기 전용) | `ops-snapshot.sh` |
+| 1 | 운영 진행 중 작업 0건 확인(`ops-snapshot.sh --busy`: 회의 분석 모든 단계·백그라운드 작업·대기 채팅) · 업그레이드 전 수치 기록(읽기 전용) | 0건이어야 백업이 ‘분석 중’ 상태를 담지 않음 |
 | 2 | 운영 중지 `scripts/stop.sh` (지금 운영은 `start.sh dev`, launchd 미등록) | 3000·8000 포트 닫힘, Worker 종료 |
 | 3 | `upgrade.sh --target <운영 폴더>`: DB(`-upgrade-` 백업) + storage 사본 → 코드 교체 → 마이그레이션 | 출력에 백업 파일명과 storage 파일 수 |
 | 4 | 시작: D3 결정에 따라 **(a)** `scripts/launchd/install.sh` 또는 **(b)** `scripts/start.sh dev` | health 200 |
