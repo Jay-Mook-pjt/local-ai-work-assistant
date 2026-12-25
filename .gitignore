@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 !.env.offline.example
+!.env.dev.example
 
 # Runtime data (meeting audio, transcripts, minutes are private)
 storage/**

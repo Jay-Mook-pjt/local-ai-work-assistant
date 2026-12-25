@@ -42,7 +42,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if request.method not in SAFE_METHODS and request.headers.get(auth.CSRF_HEADER, "").lower() != auth.CSRF_VALUE:
             return JSONResponse({"detail": "허용되지 않은 요청입니다 (요청 출처 확인 실패)."}, status_code=403)
         with SessionLocal() as db:
-            user = auth.user_for_token(db, request.cookies.get(auth.COOKIE))
+            user = auth.user_for_token(db, request.cookies.get(auth.cookie_name()))
             if user is not None:
                 db.expunge(user)
         request.state.user = user

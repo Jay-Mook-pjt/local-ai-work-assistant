@@ -38,7 +38,8 @@ copy_model_tree() {  # <from-root> <to-root> <manifest-rel>
     if [[ -f "$to/$blob" ]]; then
       check_blob "$to/$blob" || { echo "대상에 내용이 다른 blob이 있습니다 (덮어쓰지 않음): $to/$blob" >&2; exit 1; }
     else
-      cp "$from/$blob" "$to/$blob.partial" && mv "$to/$blob.partial" "$to/$blob"
+      # APFS clone when both sides are on the same volume (no extra disk space); a normal copy otherwise
+      { cp -c "$from/$blob" "$to/$blob.partial" 2>/dev/null || cp "$from/$blob" "$to/$blob.partial"; } && mv "$to/$blob.partial" "$to/$blob"
     fi
   done
   cp "$from/$rel" "$to/$rel"

@@ -2,7 +2,8 @@
 // the backend validates the session on every /api request).
 import { NextResponse, type NextRequest } from "next/server";
 
-const COOKIE = "lawa_session";
+// must match the backend's SESSION_COOKIE_NAME (a development copy on the same machine uses its own name)
+const COOKIE = process.env.SESSION_COOKIE_NAME || "lawa_session";
 
 export function proxy(request: NextRequest) {
   if (request.cookies.has(COOKIE)) return NextResponse.next();

@@ -15,4 +15,7 @@ class HealthResponse(BaseModel):
     status: Literal["ok", "degraded"]
     env: str
     llm_model: str
+    version: str | None = None  # ops/dev PHASE 1: VERSION file
+    commit: str | None = None  # git commit of the running checkout (or the release's)
+    dirty: bool | None = None  # tracked files changed since that commit
     components: dict[str, ComponentStatus]

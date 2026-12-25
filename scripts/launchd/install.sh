@@ -54,6 +54,15 @@ FILES=()
 for s in backend worker frontend; do FILES+=("$(plist "$s" 1 "")"); done
 FILES+=("$(plist backup 0 daily)")
 
+# macOS privacy protection (TCC): services started by launchd may not read Desktop/Documents/Downloads (or iCloud
+# Drive) folders. They would fail with exit code 78 (EX_CONFIG) and be restarted forever — refuse instead.
+case "$ROOT/" in
+  "$HOME/Desktop/"*|"$HOME/Documents/"*|"$HOME/Downloads/"*|"$HOME/Library/Mobile Documents/"*)
+    [[ $DRY == 1 ]] && echo "⚠️  이 위치($ROOT)는 macOS 개인정보 보호 폴더라 실제 등록하면 서비스가 시작되지 않습니다." >&2
+    [[ $DRY == 1 ]] || { echo "❌ 앱 폴더가 macOS 보호 폴더(데스크탑·문서·다운로드) 안에 있습니다: $ROOT" >&2
+      echo "   launchd 서비스는 이 폴더를 읽을 수 없습니다(종료 코드 78). 보호 폴더 밖(예: ~/lawa)에 설치한 뒤 등록하세요." >&2; exit 1; } ;;
+esac
+
 if [[ $DRY == 1 ]]; then
   echo "미리보기만 만들었습니다 (등록 안 함):"; printf '  %s\n' "${FILES[@]}"; exit 0
 fi

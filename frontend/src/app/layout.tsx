@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { AppShell } from "@/components/layout/AppShell";
+import { EnvBadge } from "@/components/layout/EnvBadge";
 import { THEME_INIT_SCRIPT } from "@/components/layout/ThemeToggle";
 import { Toaster, TooltipProvider } from "@/components/ui";
 import "./globals.css";
@@ -26,6 +27,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <AppShell>{children}</AppShell>
         </TooltipProvider>
         <Toaster />
+        <EnvBadge />
       </body>
     </html>
   );
