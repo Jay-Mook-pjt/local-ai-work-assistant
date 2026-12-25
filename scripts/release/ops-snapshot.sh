@@ -3,6 +3,7 @@
 # to show a test changed nothing there. Read-only transaction; no password is printed.
 #   scripts/release/ops-snapshot.sh            → counts
 #   scripts/release/ops-snapshot.sh --busy     → number of production meeting analyses pending/running
+#   scripts/release/ops-snapshot.sh --all      → row count of EVERY table + storage file count (before/after PHASE 4: diff the two)
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 P="$(grep -E '^PROD_ROOT=' "$ROOT/.env.dev" | cut -d= -f2-)"
@@ -14,6 +15,12 @@ if [[ "${1:-}" == "--busy" ]]; then
   q "select (select count(*) from jobs where status not in ('COMPLETED','FAILED','CANCELLED'))
           + (select count(*) from background_jobs where status not in ('COMPLETED','FAILED','CANCELLED'))
           + (select count(*) from chat_messages where status='PENDING')"
+  exit 0
+fi
+if [[ "${1:-}" == "--all" ]]; then
+  q "select table_name||'='||(xpath('/row/c/text()', query_to_xml(format('select count(*) as c from %I.%I', table_schema, table_name), false, true, '')))[1]::text
+     from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by table_name"
+  echo "storage_files=$(find "$P/storage" -type f | wc -l | tr -d ' ')"
   exit 0
 fi
 q "select string_agg(t||'='||n, ' ') from (

@@ -73,7 +73,7 @@ start_app() {  # <root> <backend port> <frontend port>
 
 app_pids() {  # <root> → pids of app processes whose working directory is inside <root>
   local p cwd
-  for p in $(pgrep -f "worker.main|uvicorn|next-server|next start|resource_tracker" || true); do
+  for p in $(pgrep -f "worker.main|uvicorn|next-server|next start|next dev|resource_tracker" || true); do
     cwd="$(lsof -a -p "$p" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"
     [[ "$cwd" == "$1" || "$cwd" == "$1/"* ]] && echo "$p"
   done

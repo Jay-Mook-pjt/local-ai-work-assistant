@@ -1,4 +1,4 @@
-# PHASE 4 — 운영 반영 절차서 (초안, 승인 전)
+# PHASE 4 — 운영 반영 절차서 (D3 확정, 작업 시각 승인 전)
 
 대상: 운영 `~/Desktop/local-ai-work-assistant` · v1.0.0 (`011ce7a`) → **v1.1.0** (`d0621e8`, 패키지 `lawa-v1.1.0-rc.2`)
 근거: [PHASE 2 시험](PHASE2-release.md) · [PHASE 3 리허설](PHASE3-rehearsal.md)
@@ -57,10 +57,10 @@ Claude 자동 점검(읽기 전용):
 | 단계 | 내용 | 확인 |
 |---|---|---|
 | 0 | 패키지 확인 `lawa-v1.1.0-rc.2/verify.sh` · 정식 태그 `v1.1.0` | 파일 204개 일치 |
-| 1 | 운영 진행 중 작업 0건 확인(`ops-snapshot.sh --busy`: 회의 분석 모든 단계·백그라운드 작업·대기 채팅) · 업그레이드 전 수치 기록(읽기 전용) | 0건이어야 백업이 ‘분석 중’ 상태를 담지 않음 |
+| 1 | 운영 진행 중 작업 0건 확인(`ops-snapshot.sh --busy`: 회의 분석 모든 단계·백그라운드 작업·대기 채팅) · 업그레이드 전 수치 기록(`ops-snapshot.sh --all`: 65개 테이블 전체 건수 + storage 파일 수, 읽기 전용) | 0건이어야 백업이 ‘분석 중’ 상태를 담지 않음 |
 | 2 | 운영 중지 `scripts/stop.sh` (지금 운영은 `start.sh dev`, launchd 미등록) | 3000·8000 포트 닫힘, Worker 종료 |
 | 3 | `upgrade.sh --target <운영 폴더>`: DB(`-upgrade-` 백업) + storage 사본 → 코드 교체 → 마이그레이션 | 출력에 백업 파일명과 storage 파일 수 |
-| 4 | 시작: D3 결정에 따라 **(a)** `scripts/launchd/install.sh` 또는 **(b)** `scripts/start.sh dev` | health 200 |
+| 4 | 시작: `scripts/start.sh prod` (D3 확정, 8장). 되돌릴 때는 `stop.sh` → `rollback.sh` → `start.sh dev` | health 200, backend `--reload` 없음, frontend `next start` |
 | 5 | 자동 점검 → 책임자 화면 확인 → 유지 또는 되돌리기 결정 | 3장, 4장 |
 | 6 | 기록: 시작·종료 시각, 백업 파일, 점검 결과 → `docs/ops-dev/PHASE4-result.md` | — |
 
@@ -68,12 +68,40 @@ Claude 자동 점검(읽기 전용):
 
 | # | 결정 | 권장 |
 |---|---|---|
-| D3 | 운영 실행 방식 | **(a) launchd 운영 모드로 전환**. 이렇게 하면 다음이 함께 해결됩니다: ① 운영 Worker가 옛 코드로 도는 문제 ② 정기 백업 꺼짐(03:00 백업 시작) ③ 개발 모드(`--reload`·`next dev`). 바뀌는 점: 프런트 빌드가 약 25초 더 걸리고, 이후 코드는 릴리스로만 바뀝니다. (b)는 지금처럼 개발 모드를 유지합니다. |
+| D3 | 운영 실행 방식 | **확정(2026-12-13): `start.sh prod`**. launchd는 보호 폴더 문제로 보류하고, 폴더 이전 후 launchd로 바꾸는 것은 후속 작업으로 둡니다(8장). 아래는 처음 권장했던 내용: (a) launchd 운영 모드로 전환. 이렇게 하면 다음이 함께 해결됩니다: ① 운영 Worker가 옛 코드로 도는 문제 ② 정기 백업 꺼짐(03:00 백업 시작) ③ 개발 모드(`--reload`·`next dev`). 바뀌는 점: 프런트 빌드가 약 25초 더 걸리고, 이후 코드는 릴리스로만 바뀝니다. (b)는 지금처럼 개발 모드를 유지합니다. |
 | D8 | 운영 폴더의 git | 업그레이드 뒤 운영 폴더에서 `git status`를 보면 변경이 많은 것으로 나옵니다(코드는 패키지 기준, 버전은 `RELEASE_COMMIT`로 표시). 운영 폴더에서는 git을 쓰지 않는 것을 권장합니다. |
 | D9 | 역할 · 되돌리기 기준 · 작업 시간 | 1장 · 4장 그대로, 작업 시간은 사용자가 지정 |
 | — | 운영 PostgreSQL `local trust` | 이번 작업 범위 밖. 따로 결정 |
 
 ## 7. 아직 준비할 것 (PHASE 4 승인 후, 실행 전)
 
-- 운영 전체 테이블 건수를 읽기 전용으로 비교하는 점검 추가. 지금 `rc_drive.py snapshot`은 운영 DB를 거부하게 되어 있고, `ops-snapshot.sh`는 주요 테이블만 봅니다.
-- launchd 전환(D3-a)을 고르면 `launchd/install.sh`의 되돌리기 방법도 확인합니다. `uninstall.sh` 후 이전 코드에서 `start.sh dev`로 돌아가는 방식입니다.
+- ~~운영 전체 테이블 건수 비교~~ → `ops-snapshot.sh --all`을 추가했습니다(읽기 전용 트랜잭션, 65개 테이블과 storage). 업그레이드 전후 결과를 diff로 비교합니다.
+- ~~launchd 되돌리기 경로 확인~~ → 8장: 현재 위치에서는 launchd가 동작하지 않음을 확인.
+
+## 8. D3 리허설 결과 (2026-12-13, 사본 `rehearsal/20261206-011312`)
+
+사용자가 D3에서 launchd 전환을 골라, 리허설 사본에서 `start.sh dev` → `upgrade.sh` → `launchd/install.sh` 순서로 시험했습니다. 스크립트는 `scripts/release/rehearse-launchd.sh`이고, 서비스 이름은 `kr.lawa.rh.*`를 썼습니다.
+
+**결과: 현재 위치에서는 launchd로 실행할 수 없습니다.**
+- 업그레이드까지는 정상이었습니다. 39초 걸렸고, 건수는 그대로였으며(audit_logs +1만 늘어남) 파일 7개도 그대로 열렸습니다.
+- launchd에 등록한 backend·worker·frontend가 모두 **종료 코드 78**로 시작하지 못하고 재시도를 반복했습니다.
+- **원인:** macOS 개인정보 보호(TCC) 때문에, launchd가 띄운 프로세스는 `~/Desktop`·`~/Documents`·`~/Downloads` 아래를 읽을 수 없습니다. 최소 시험에서 같은 스크립트를 `~/Desktop` 안에서 읽으려 하면 `Operation not permitted`가 났습니다.
+- 운영 폴더도 `~/Desktop/local-ai-work-assistant`에 있어 같은 문제가 생깁니다. PHASE 0에서 본 대로, SI-L 때도 미리보기만 만들고 실제로 등록한 적은 없었습니다.
+- **조치:**
+  - `scripts/launchd/install.sh`(develop)가 보호 폴더 안에서는 등록을 거부하도록 바꿨습니다. 다음 릴리스부터 들어갑니다.
+  - 시험 서비스는 모두 해제했습니다(`kr.lawa.rh.*` 0개). 사본은 v1.1.0, 중지 상태입니다.
+  - 리허설 전후로 운영 수치가 같았습니다.
+
+**대안 시험: `start.sh prod`(같은 위치, launchd 없이 운영 모드)**
+- 17초 만에 정상 응답했습니다. 버전 1.1.0이고 구성요소 4개가 모두 정상입니다.
+- backend는 `--reload` 없이, frontend는 `next start`로 돌았습니다.
+- 화면·API 49개와 파일 7개가 기준(L0)과 같았습니다.
+- `stop.sh`로 멈추면 남는 프로세스가 0개였습니다.
+
+| 선택 | 내용 | 해결되는 것 | 남는 것 |
+|---|---|---|---|
+| **P (권장, 이번 PHASE 4)** | 지금 위치에서 업그레이드 후 `start.sh prod` | 개발 모드 종료(`--reload`·`next dev` 없음). Worker가 새 코드로 다시 시작 | 재부팅·비정상 종료 시 자동 재시작 없음. 정기 백업 없음(수동 백업 또는 아래 M에서 해결) |
+| M (후속 작업) | 운영 폴더를 보호 폴더 밖(예: `~/lawa`)으로 옮겨 설치한 뒤 launchd 등록. 같은 PostgreSQL DB를 쓰고 storage는 복제. 이전 폴더는 되돌리기용으로 보관 | 자동 재시작·부팅 시 시작·매일 03:00 백업 | 새 폴더 생성(승인 필요), 별도 리허설, 되돌릴 때 새 파일을 다시 복사해야 함 |
+| 비권장 | `/bin/bash`·python·node에 전체 디스크 접근 권한 부여 | — | 보안 설정을 넓게 완화함. 사용자가 직접 해야 함 |
+
+P를 고르면 3·5장의 절차와 되돌리기 방법(`stop.sh` → `rollback.sh` → `start.sh dev`)은 그대로입니다. 4단계의 시작 명령만 `start.sh prod`로 바뀝니다.
